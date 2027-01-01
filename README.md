@@ -1,5 +1,7 @@
 # Kafka 예제 (Spring Boot)
 
+[![build](https://github.com/Duskafka/kafka/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Duskafka/kafka/actions/workflows/build.yml)
+
 Apache Kafka의 기본 사용법부터 주요 기능까지 직접 실행해 볼 수 있는 Spring Boot 예제입니다.
 앱을 하나 띄우고 `.http` 파일의 요청을 보내면, 메시지가 오가는 과정이 로그에 나옵니다.
 필요하면 Grafana로 처리 현황을 보고, ELK로 로그를 모아 검색할 수도 있습니다.
@@ -312,6 +314,8 @@ docker compose -f compose.cluster.yaml --profile "*" down
 ```bash
 ./gradlew test
 ```
+
+PR을 올리거나 `main`에 병합하면 GitHub Actions가 같은 테스트를 자동으로 실행합니다. 실패하면 실행 결과 화면 아래의 `test-report`를 내려받아 어떤 테스트가 왜 실패했는지 볼 수 있습니다.
 
 ## Kafka 명령어로 직접 확인하기
 
