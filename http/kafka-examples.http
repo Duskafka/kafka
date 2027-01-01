@@ -216,3 +216,40 @@ POST {{host}}/api/replication?message=zero&acks=0
 
 ### 21-4. replication - 컨슈머가 읽을 수 있는 메시지
 GET {{host}}/api/replication/messages
+
+### 22. outbox - 주문, 아직 보내지 않은 메시지, 그룹별 포인트 확인
+# 22번 요청들은 PostgreSQL을 띄우고 outbox 프로필로 실행했을 때만 동작합니다. (README의 "중복 처리와 Outbox 실습" 참고)
+GET {{host}}/api/outbox/status?customerId=customer-1
+
+### 22-1. outbox - 바로 보내는 방법: 메시지를 보낸 뒤 실패 (주문은 취소되지만 메시지는 나감)
+POST {{host}}/api/outbox/orders/direct?fail=true
+Content-Type: application/json
+
+{"orderId": "order-1", "customerId": "customer-1", "product": "keyboard", "amount": 50000}
+
+### 22-2. outbox - Outbox: 저장한 뒤 실패 (주문도 메시지도 남지 않음)
+POST {{host}}/api/outbox/orders?fail=true
+Content-Type: application/json
+
+{"orderId": "order-2", "customerId": "customer-1", "product": "keyboard", "amount": 50000}
+
+### 22-3. outbox - Outbox: 성공 (주문과 메시지를 함께 저장하고, 1초 안에 발행)
+POST {{host}}/api/outbox/orders
+Content-Type: application/json
+
+{"orderId": "order-3", "customerId": "customer-1", "product": "keyboard", "amount": 50000}
+
+### 22-4. outbox - Kafka를 멈춘 뒤 보내 보기: 바로 보내는 방법은 실패
+POST {{host}}/api/outbox/orders/direct
+Content-Type: application/json
+
+{"orderId": "order-4", "customerId": "customer-1", "product": "keyboard", "amount": 50000}
+
+### 22-5. outbox - Kafka를 멈춘 뒤 보내 보기: Outbox는 성공
+POST {{host}}/api/outbox/orders
+Content-Type: application/json
+
+{"orderId": "order-5", "customerId": "customer-1", "product": "keyboard", "amount": 50000}
+
+### 22-6. outbox - 같은 메시지를 한 번 더 보내기
+POST {{host}}/api/outbox/resend?orderId=order-3

@@ -34,7 +34,7 @@ class ShareGroupTests {
 		// 시작 직후에는 먼저 합류한 컨슈머가 혼자 처리할 수 있으므로, 나뉠 때까지 메시지를 더 보낸다.
 		await().atMost(TIMEOUT).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
 			send("more", 9);
-			assertThat(Set.copyOf(find(output, "thread=(share-C-\\d)"))).hasSizeGreaterThan(1);
+			assertThat(Set.copyOf(find(output, "thread=(share-C-\\d+)"))).hasSizeGreaterThan(1);
 		});
 	}
 

@@ -1,6 +1,7 @@
 # 기본 실행(브로커만):  docker compose up -d
 # 필요한 것만 프로필로 더한다. 여러 개를 함께 켤 수도 있다.
 #   avro:       Schema Registry
+#   outbox:     PostgreSQL
 #   monitoring: Prometheus, Grafana
 #   elk:        Elasticsearch, Logstash, Kibana (메모리를 4GB 정도 더 쓴다)
 # 예: docker compose --profile monitoring --profile elk up -d
@@ -56,6 +57,24 @@ services:
       SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:19092
       SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
+
+  # 데이터를 볼륨에 저장하지 않으므로, 컨테이너를 지우면 Kafka의 메시지와 함께 사라진다.
+  postgres:
+    image: postgres:18.7
+    container_name: postgres
+    profiles: [outbox]
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: example
+      POSTGRES_USER: example
+      POSTGRES_PASSWORD: example
+    healthcheck:
+      # 처음 뜰 때 DB를 만드는 동안 잠깐 열리는 임시 서버는 TCP로 접속할 수 없다. 그래서 -h로 주소를 적어야 준비가 끝난 것을 안다.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U example -d example"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   # ---------- monitoring: 지표 수집과 대시보드 ----------
 
