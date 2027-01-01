@@ -5,7 +5,7 @@
 Apache Kafka의 기본 사용법부터 주요 기능까지 직접 실행해 볼 수 있는 Spring Boot 예제입니다.
 앱을 하나 띄우고 `.http` 파일의 요청을 보내면, 메시지가 오가는 과정이 로그에 나옵니다.
 필요하면 Grafana로 처리 현황을 보고, ELK로 로그를 모아 검색할 수도 있습니다.
-브로커 3대를 띄우고 하나씩 멈춰 보는 장애 실습도 있습니다.
+브로커 3대를 띄우고 하나씩 멈춰 보는 장애 실습과, DB와 Kafka의 내용이 어긋나지 않게 하는 실습도 있습니다.
 
 - Java 21, Spring Boot 4.2, Spring for Apache Kafka 4.2
 - Apache Kafka 4.4 (Docker Compose, KRaft 모드라서 ZooKeeper가 필요 없음)
@@ -77,6 +77,7 @@ docker compose --profile "*" down
 | 19 | `metrics` | 처리량, 실패, lag을 Grafana로 보기 | 아래 [모니터링](#모니터링-prometheus와-grafana) 참고 |
 | 20 | `logging` | 로그를 Kafka로 모아 Kibana에서 검색 | 아래 [로그 파이프라인](#로그-파이프라인-elk) 참고 |
 | 21 | `replication` | 브로커 3대로 복제와 장애 실습 | 아래 [브로커 장애 실습](#브로커-장애-실습-브로커-3대) 참고 |
+| 22 | `outbox` | 중복 처리 방지, DB와 함께 쓰기(Outbox) | 아래 [중복 처리와 Outbox 실습](#중복-처리와-outbox-실습) 참고 |
 
 ## 핵심 개념
 
@@ -84,7 +85,7 @@ docker compose --profile "*" down
 - **키:** 키가 같으면 같은 파티션에 저장됩니다. 순서를 지켜야 하는 단위(회원 ID, 주문 ID 등)를 키로 씁니다.
 - **컨슈머 그룹:** 같은 그룹의 컨슈머는 파티션을 나눠 갖습니다. 그룹이 다르면 같은 메시지를 각자 모두 받습니다.
 - **오프셋과 커밋:** 오프셋은 파티션 안에서 메시지의 위치이고, 커밋은 "여기까지 처리했다"는 기록입니다. 소비해도 메시지는 지워지지 않아서 다시 읽을 수 있습니다.
-- **중복 처리:** 기본 설정에서는 장애가 나면 같은 메시지를 다시 받을 수 있습니다(at-least-once). 컨슈머는 같은 메시지를 두 번 처리해도 문제가 없게 만들어야 합니다.
+- **중복 처리:** 기본 설정에서는 장애가 나면 같은 메시지를 다시 받을 수 있습니다(at-least-once). 컨슈머는 같은 메시지를 두 번 처리해도 문제가 없게 만들어야 합니다. (22번)
 
 ### 무엇을 골라야 할까
 
@@ -95,6 +96,7 @@ docker compose --profile "*" down
 | 순서가 중요하거나, 여러 서비스가 같은 이벤트를 받아야 한다 | 컨슈머 그룹 (3번) |
 | 순서는 상관없고, 작업을 여러 워커가 나눠 처리하면 된다 | Share Group (15번) |
 | 여러 팀이 메시지 형식을 공유하고 함께 바꿔 나간다 | Avro + Schema Registry (18번) |
+| DB에 저장한 내용을 빠짐없이 Kafka로도 알려야 한다 | Outbox (22번) |
 
 ## 설정 구조
 
@@ -307,9 +309,75 @@ docker compose -f compose.cluster.yaml --profile "*" down
 
 > 1번부터 17번까지의 예제도 `cluster` 프로필에서 그대로 쓸 수 있습니다. Avro와 ELK는 브로커 1대인 기본 구성에서만 동작합니다. 컨트롤러는 1대만 두었으므로 `kafka-controller`는 멈추지 마세요. 운영에서는 컨트롤러도 3대 이상 둡니다.
 
+## 중복 처리와 Outbox 실습
+
+주문을 DB에 저장하고 Kafka에도 알리는 경우를 다룹니다. DB와 Kafka는 하나의 트랜잭션으로 묶을 수 없어서, 그냥 만들면 둘의 내용이 어긋나거나 같은 메시지를 두 번 처리하게 됩니다.
+
+주문 메시지를 두 컨슈머 그룹이 각각 받아 주문 금액의 1%를 포인트로 적립합니다. 한 그룹은 중복을 막지 않고(`naivePoints`), 다른 그룹은 막습니다(`idempotentPoints`).
+
+### 준비
+
+DB로 PostgreSQL을 쓰므로 `outbox` 프로필을 켭니다.
+
+```bash
+docker compose --profile outbox up -d --wait
+```
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=outbox'
+```
+
+요청은 [`http/kafka-examples.http`](http/kafka-examples.http)의 22번입니다. 아래 숫자는 처음부터 순서대로 한 번씩 보냈을 때의 값입니다.
+
+### 실습 1. 주문은 없는데 메시지는 나간다
+
+주문을 저장하고 바로 Kafka로 보낸 뒤, 마지막에 실패하는 상황입니다.
+
+1. 22-1번을 보냅니다. 500 오류가 나고, DB에 저장한 주문은 취소됩니다.
+2. 22번으로 확인합니다. **`orders`는 비어 있는데 포인트는 두 그룹 모두 500**입니다. 이미 나간 메시지는 되돌릴 수 없습니다.
+
+커밋한 뒤에 보내도 해결되지 않습니다. 커밋과 전송 사이에 앱이 죽으면 이번에는 주문만 있고 메시지가 없습니다.
+
+### 실습 2. Outbox로 함께 저장한다
+
+메시지를 보내는 대신 `outbox` 테이블에 주문과 같은 트랜잭션으로 저장합니다. 1초마다 이 테이블을 읽어 Kafka로 보내는 일은 [`OutboxPublisher`](src/main/java/com/example/kafka/outbox/OutboxPublisher.java)가 따로 합니다.
+
+1. 22-2번을 보냅니다. 똑같이 실패하지만, 22번으로 보면 주문도 포인트도 늘지 않습니다.
+2. 22-3번을 보냅니다. 1초쯤 뒤 22번으로 보면 `orders`에 `order-3`이 있고 포인트는 두 그룹 모두 1000입니다.
+3. Kafka를 멈춥니다.
+
+   ```bash
+   docker compose stop kafka
+   ```
+
+4. 22-4번(바로 보내기)은 5초쯤 뒤 503으로 실패합니다. **Kafka가 멈추면 주문도 받지 못합니다.**
+5. 22-5번(Outbox)은 바로 성공합니다. 22번으로 보면 `unsent`가 1입니다.
+6. Kafka를 다시 켭니다.
+
+   ```bash
+   docker compose start kafka
+   ```
+
+7. 잠시 뒤 22번으로 보면 `unsent`가 0이 되고 포인트는 두 그룹 모두 1500입니다. 밀려 있던 메시지가 나간 것입니다.
+
+### 실습 3. 같은 메시지가 두 번 온다
+
+Outbox는 메시지를 잃지 않게 해 주지만 **중복은 막지 못합니다.** 메시지를 보낸 뒤 "보냄"으로 표시하기 전에 앱이 죽으면, 다시 켰을 때 같은 메시지를 또 보냅니다.
+
+1. 22-6번을 보냅니다. `order-3`의 "보냄" 표시를 지워서 위와 같은 상황을 만듭니다.
+2. 22번으로 확인합니다. 중복을 막지 않는 그룹은 2000이 되고, **막는 그룹은 1500 그대로**입니다.
+
+중복을 막는 그룹은 처리한 메시지의 번호를 포인트와 같은 트랜잭션으로 저장하고, 이미 있는 번호면 건너뜁니다. ([`PointService`](src/main/java/com/example/kafka/outbox/PointService.java))
+
+### 운영에서 더 챙길 것
+
+- 보낸 메시지와 처리한 번호가 테이블에 계속 쌓이므로, 오래된 것은 주기적으로 지워야 합니다.
+- 컨슈머가 DB 오류를 만나면 10번 시도한 뒤 그 메시지를 건너뜁니다. 잃으면 안 되는 메시지는 8번 예제처럼 DLT로 보내세요.
+- 테이블을 주기적으로 읽는 대신, DB의 변경 기록을 읽어 Kafka로 보내는 Debezium 같은 도구를 쓰기도 합니다.
+
 ## 테스트
 
-내장 브로커를 쓰므로 Docker 없이 실행됩니다.
+내장 브로커와 메모리 DB를 쓰므로 Docker 없이 실행됩니다.
 
 ```bash
 ./gradlew test
@@ -343,10 +411,11 @@ docker exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server loc
 |---|---|
 | `Could not configure topics` 오류와 함께 종료된다 | 브로커에 연결하지 못했습니다. `docker compose ps`로 `kafka`가 `healthy`인지 확인하세요. |
 | `Cannot find a Java installation ... matching ... languageVersion=21` | JDK 21이 없습니다. 설치하거나 `build.gradle`의 `languageVersion`을 21보다 높은 설치된 버전으로 바꾸세요. |
-| 9092 포트를 이미 쓰고 있다 | 다른 Kafka가 실행 중인지 확인하세요. |
+| `Connection to localhost:5432 refused` 오류와 함께 종료된다 | `outbox` 프로필은 PostgreSQL이 필요합니다. `docker compose --profile outbox up -d --wait`로 띄우세요. |
+| 9092나 5432 포트를 이미 쓰고 있다 | 다른 Kafka나 PostgreSQL이 실행 중인지 확인하세요. |
 | Grafana에서 `앱 상태`가 `중지`로 나온다 | 앱이 8080 포트에서 실행 중인지 확인하세요. Linux에서는 방화벽이 컨테이너에서 오는 접속을 막고 있을 수도 있습니다. |
 | Grafana에서 Logstash와 Elasticsearch가 `중지`로 나온다 | `elk` 프로필을 켜지 않았다면 정상입니다. |
 | Kibana에 로그가 없다 | 앱을 `elk` 프로필로 실행했는지, 화면 오른쪽 위의 조회 기간이 맞는지 확인하세요. |
 | `container name "/grafana" is already in use` 오류가 난다 | 기본 구성과 브로커 3대 구성을 함께 띄울 수 없습니다. 먼저 띄운 쪽을 `down`으로 종료하세요. |
 | 15번에서 스레드 하나만 처리한다 | 앱을 시작한 직후라 다른 컨슈머가 아직 합류하지 않았습니다. 잠시 뒤 다시 보내세요. |
-| 2-1번, 9번, 10-2번에서 `ERROR` 로그가 나온다 | 실패 상황을 일부러 만드는 예제라서 정상입니다. |
+| 2-1번, 9번, 10-2번, 22-4번에서 `ERROR` 로그가 나온다 | 실패 상황을 일부러 만드는 예제라서 정상입니다. |

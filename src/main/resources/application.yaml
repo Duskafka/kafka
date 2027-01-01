@@ -1,6 +1,9 @@
 spring:
   application:
     name: kafka-examples
+  autoconfigure:
+    # DB는 outbox 예제에서만 쓴다. 제외하지 않으면 DB 주소가 없다는 오류가 나서 애플리케이션이 시작하지 못한다.
+    exclude: org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
   kafka:
     bootstrap-servers: localhost:9092
     admin:

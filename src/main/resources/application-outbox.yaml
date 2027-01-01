@@ -1,0 +1,19 @@
+# outbox 프로필: compose.yaml의 PostgreSQL에 접속한다.
+spring:
+  autoconfigure:
+    # application.yaml에서 꺼 둔 DB 설정을 다시 켠다.
+    exclude: ""
+  datasource:
+    url: jdbc:postgresql://localhost:5432/example
+    username: example
+    password: example
+  sql:
+    init:
+      # 시작할 때마다 실행한다. 테이블이 이미 있으면 그대로 둔다.
+      mode: always
+      schema-locations: classpath:db/outbox.sql
+
+logging:
+  level:
+    # Kafka를 멈추는 실습을 하면 모든 클라이언트가 연결 경고를 계속 남기므로, 예제 로그가 잘 보이도록 줄인다.
+    org.apache.kafka: error

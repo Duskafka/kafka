@@ -36,6 +36,7 @@ configurations {
 
 dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	implementation 'org.springframework.boot:spring-boot-starter-jdbc'
 	implementation 'org.springframework.boot:spring-boot-starter-kafka'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.apache.kafka:kafka-streams'
@@ -45,6 +46,9 @@ dependencies {
 	// 지표를 Prometheus 형식(/actuator/prometheus)으로 내보낸다.
 	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
+	// outbox 예제에서만 DB에 접속한다.
+	runtimeOnly 'org.postgresql:postgresql'
+
 	// avro-tools는 필요한 라이브러리가 모두 들어 있는 실행용 jar라서 하위 의존성을 받지 않는다.
 	avroTools("org.apache.avro:avro-tools:${avroVersion}") {
 		transitive = false
@@ -53,6 +57,8 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-kafka-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+	// 테스트할 때는 PostgreSQL 대신 메모리 DB를 쓴다. 그래서 Docker가 필요 없다.
+	testRuntimeOnly 'com.h2database:h2'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
