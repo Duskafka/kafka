@@ -21,6 +21,18 @@ public class RequestReplyConfig {
 
 	static final String TEMPLATE = "paymentReplyingKafkaTemplate";
 
+	private static final String PRODUCER_FACTORY = "paymentProducerFactory";
+
+	/**
+	 * 값을 JSON으로 보내는 전용 팩토리. ReplyingKafkaTemplate은 팩토리를 닫아 주지 않으므로, 종료할 때 스프링이 프로듀서를 닫도록
+	 * 빈으로 등록한다.
+	 */
+	@Bean(name = PRODUCER_FACTORY, defaultCandidate = false)
+	ProducerFactory<String, OrderEvent> paymentProducerFactory(ProducerFactory<String, OrderEvent> producerFactory) {
+		return producerFactory.copyWithConfigurationOverride(
+				Map.of(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class));
+	}
+
 	/**
 	 * 요청마다 상관관계 ID를 헤더에 넣어 보내고, 응답 토픽에서 ID가 같은 메시지를 찾아 돌려주는 템플릿.
 	 * <p>
@@ -28,15 +40,12 @@ public class RequestReplyConfig {
 	 */
 	@Bean(name = TEMPLATE, defaultCandidate = false)
 	ReplyingKafkaTemplate<String, OrderEvent, PaymentResult> paymentReplyingKafkaTemplate(
-			ProducerFactory<String, OrderEvent> producerFactory,
+			@Qualifier(PRODUCER_FACTORY) ProducerFactory<String, OrderEvent> producerFactory,
 			@Qualifier(JsonKafkaConfig.LISTENER_FACTORY) ConcurrentKafkaListenerContainerFactory<String, PaymentResult> listenerFactory) {
 		ConcurrentMessageListenerContainer<String, PaymentResult> replyContainer = listenerFactory
 			.createContainer(Topics.REPLY);
 		replyContainer.getContainerProperties().setGroupId("request-reply-client-group");
-		return new ReplyingKafkaTemplate<>(
-				producerFactory.copyWithConfigurationOverride(
-						Map.of(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class)),
-				replyContainer);
+		return new ReplyingKafkaTemplate<>(producerFactory, replyContainer);
 	}
 
 }

@@ -27,7 +27,6 @@ class StreamsTests {
 		order("st-2", 150_000);
 
 		await().atMost(Duration.ofSeconds(30))
-			.ignoreExceptions() // Streams가 준비되기 전에는 저장소를 조회할 수 없다
 			.untilAsserted(() -> assertThat(this.mvc.get().uri("/api/streams/sales/streams-test")).hasStatusOk()
 				.bodyJson()
 				.extractingPath("$.total")

@@ -38,6 +38,10 @@ public class TopicAdminService {
 
 	public TopicInfo create(String name, int partitions) throws ExecutionException, InterruptedException {
 		checkPrefix(name);
+		// Kafka는 -1을 "브로커 기본값"으로 받아들이므로 여기서 걸러야 한다.
+		if (partitions < 1) {
+			throw new IllegalArgumentException("파티션 수는 1 이상이어야 합니다: " + partitions);
+		}
 		this.admin.createTopics(List.of(new NewTopic(name, partitions, (short) 1))).all().get();
 		return new TopicInfo(name, partitions, 1);
 	}

@@ -47,9 +47,11 @@ class ShareGroupTests {
 		await().atMost(TIMEOUT)
 			.untilAsserted(() -> assertThat(output)
 				.containsSubsequence("release, 다른 컨슈머가 다시 받음: release-me-1 (전달 횟수=1)",
-						"처리 완료: release-me-1 (전달 횟수=2")
-				.contains("reject, 다시 받지 않음: reject-me-1"));
-		assertThat(output).doesNotContain("처리 완료: reject-me-1");
+						"처리 완료: release-me-1 (전달 횟수=2"));
+		// release였다면 곧바로 다시 전달되므로, 잠시 지켜보며 한 번만 받는지 확인한다.
+		await().during(Duration.ofSeconds(2))
+			.atMost(TIMEOUT)
+			.untilAsserted(() -> assertThat(find(output, "reject, 다시 받지 않음: (reject-me-1)")).hasSize(1));
 	}
 
 	private static List<String> find(CapturedOutput output, String regex) {

@@ -3,13 +3,16 @@ package com.example.kafka.streams;
 import com.example.kafka.common.JsonKafkaConfig;
 import com.example.kafka.common.OrderEvent;
 import com.example.kafka.common.Topics;
+import org.apache.kafka.streams.errors.InvalidStateStoreException;
 import org.apache.kafka.streams.state.QueryableStoreTypes;
 import org.apache.kafka.streams.state.ReadOnlyKeyValueStore;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.streams.KafkaStreamsInteractiveQueryService;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,6 +48,13 @@ public class StreamsController {
 			.retrieveQueryableStore(SalesStreamConfig.SALES_STORE, QueryableStoreTypes.keyValueStore());
 		Long total = store.get(product);
 		return new Sales(product, (total != null) ? total : 0);
+	}
+
+	/** 시작 직후나 리밸런싱 중에는 저장소를 잠시 조회할 수 없다. 서버 오류가 아니라 "잠시 뒤 다시 시도"로 알린다. */
+	@ExceptionHandler
+	ProblemDetail handle(InvalidStateStoreException ex) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+				"집계 저장소가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도하세요.");
 	}
 
 	public record Sales(String product, long total) {

@@ -32,7 +32,8 @@ class BatchTests {
 				.map((match) -> Integer.valueOf(match.group(1)))
 				.toList();
 			assertThat(sizes.stream().mapToInt(Integer::intValue).sum()).isEqualTo(12);
-			assertThat(sizes).contains(5).allMatch((size) -> size <= 5);
+			// 5는 최대 개수일 뿐이라 [4, 4, 4]처럼 나뉠 수도 있다.
+			assertThat(sizes).allMatch((size) -> size <= 5).anyMatch((size) -> size > 1);
 		});
 	}
 

@@ -1,5 +1,7 @@
 package com.example.kafka.admin;
 
+import java.util.List;
+
 import com.example.kafka.KafkaExampleTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,18 @@ class AdminTests {
 		assertThat(this.mvc.delete().uri("/api/admin/topics/example.admin.test")).hasStatus(HttpStatus.NO_CONTENT);
 		await().untilAsserted(() -> assertThat(this.mvc.get().uri("/api/admin/topics/example.admin.test"))
 			.hasStatus(HttpStatus.NOT_FOUND));
+	}
+
+	@Test
+	@DisplayName("파티션 수가 1보다 작으면 토픽을 만들지 않는다")
+	void refuseInvalidPartitions() {
+		for (String partitions : List.of("0", "-1")) {
+			assertThat(this.mvc.post()
+				.uri("/api/admin/topics")
+				.param("name", "example.admin.invalid")
+				.param("partitions", partitions)).hasStatus(HttpStatus.BAD_REQUEST);
+		}
+		assertThat(this.mvc.get().uri("/api/admin/topics/example.admin.invalid")).hasStatus(HttpStatus.NOT_FOUND);
 	}
 
 	@Test
