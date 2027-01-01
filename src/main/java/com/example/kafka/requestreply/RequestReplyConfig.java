@@ -23,6 +23,8 @@ public class RequestReplyConfig {
 
 	private static final String PRODUCER_FACTORY = "paymentProducerFactory";
 
+	private static final String REPLY_GROUP = "request-reply-client-group";
+
 	/**
 	 * 값을 JSON으로 보내는 전용 팩토리. ReplyingKafkaTemplate은 팩토리를 닫아 주지 않으므로, 종료할 때 스프링이 프로듀서를 닫도록
 	 * 빈으로 등록한다.
@@ -44,7 +46,9 @@ public class RequestReplyConfig {
 			@Qualifier(JsonKafkaConfig.LISTENER_FACTORY) ConcurrentKafkaListenerContainerFactory<String, PaymentResult> listenerFactory) {
 		ConcurrentMessageListenerContainer<String, PaymentResult> replyContainer = listenerFactory
 			.createContainer(Topics.REPLY);
-		replyContainer.getContainerProperties().setGroupId("request-reply-client-group");
+		replyContainer.getContainerProperties().setGroupId(REPLY_GROUP);
+		// 직접 만든 컨테이너는 그룹이 나중에 정해지므로, 지표에 붙일 그룹 이름도 여기서 지정한다. (ListenerMetricsConfig 참고)
+		replyContainer.getContainerProperties().setMicrometerTags(Map.of("group", REPLY_GROUP));
 		return new ReplyingKafkaTemplate<>(producerFactory, replyContainer);
 	}
 

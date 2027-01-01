@@ -171,7 +171,7 @@ docker compose --profile monitoring --profile elk up -d
 | 특정 예제의 로그 | `labels.example: "batch"` |
 | 특정 예외 | `error.stack_trace: *IllegalStateException*` |
 
-**중간에 Kafka를 두는 이유**는 Logstash나 Elasticsearch가 멈춰도 로그를 잃어버리지 않기 때문입니다. 직접 확인해 볼 수 있습니다.
+**중간에 Kafka를 두는 이유**는 Logstash나 Elasticsearch가 잠시 멈춰도 로그가 Kafka에 남아 있어서, 다시 켜면 이어서 저장할 수 있기 때문입니다. 직접 확인해 볼 수 있습니다.
 
 1. Logstash를 멈춥니다.
 
@@ -180,13 +180,17 @@ docker compose --profile monitoring --profile elk up -d
    ```
 
 2. 요청을 여러 개 보냅니다. ELK 대시보드에서 `밀린 로그`가 늘고, 1분이 지나면 알림이 켜집니다.
-3. 다시 켜면 멈춘 위치부터 이어서 읽어 모두 저장합니다.
+3. 다시 켜면 멈춘 위치부터 이어서 읽어 밀린 로그를 저장합니다.
 
    ```bash
    docker compose --profile elk start logstash
    ```
 
-Kafka 자체가 오래 멈추면 그동안의 로그는 보내지 못하고 버립니다. 로그 때문에 앱이 멈추는 것을 막기 위해서이며, 이때도 콘솔 로그는 그대로 남습니다.
+그래도 로그를 잃을 수 있는 경우가 있습니다.
+
+- **Logstash가 하루 넘게 멈춤:** 로그 토픽은 하루치만 보관하므로 그보다 오래된 로그는 Kafka에서 지워집니다.
+- **Logstash가 강제로 종료됨(메모리 부족 등):** 읽었지만 아직 저장하지 못한 로그가 사라질 수 있습니다. 운영에서는 Logstash의 영속 큐(`queue.type: persisted`)로 줄입니다.
+- **Kafka가 오래 멈춤:** 앱이 로그를 보내지 못하고 버립니다. 로그 때문에 앱이 멈추는 것을 막기 위해서이며, 콘솔 로그는 그대로 남습니다.
 
 > 인증을 끈 개발용 설정입니다. 내 PC에서만 접속할 수 있게 포트를 `127.0.0.1`에만 열었습니다. 운영에서는 반드시 인증을 켜야 합니다.
 

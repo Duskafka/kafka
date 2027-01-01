@@ -474,7 +474,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(kafka_topic_partition_current_offset{topic!~\"__.*|kafka-examples-streams.*|example.logs\"}) or vector(0))[1m:5s])",
+          "expr": "sum(increase(kafka_topic_partition_current_offset{topic!~\"__.*|kafka-examples-streams.*|example.logs\"}[1m])) or vector(0)",
           "legendFormat": "예제 토픽",
           "format": "time_series",
           "instant": false,
@@ -486,7 +486,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(kafka_topic_partition_current_offset{topic=\"example.logs\"}) or vector(0))[1m:5s])",
+          "expr": "sum(increase(kafka_topic_partition_current_offset{topic=\"example.logs\"}[1m])) or vector(0)",
           "legendFormat": "로그 토픽",
           "format": "time_series",
           "instant": false,
@@ -579,7 +579,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(kafka_topic_partition_current_offset{topic=~\".+-dlt\"}) or vector(0))[1m:5s])",
+          "expr": "sum(increase(kafka_topic_partition_current_offset{topic=~\".+-dlt\"}[1m])) or vector(0)",
           "legendFormat": "DLT",
           "format": "time_series",
           "instant": false,

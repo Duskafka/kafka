@@ -117,7 +117,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(spring_kafka_listener_seconds_count{result=\"success\",group!=\"none\"})",
+          "expr": "sum(spring_kafka_listener_seconds_count{result=\"success\"})",
           "legendFormat": "",
           "format": "time_series",
           "instant": true,
@@ -249,7 +249,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(spring_kafka_listener_seconds_bucket{group!=\"none\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(spring_kafka_listener_seconds_bucket[5m])))",
           "legendFormat": "",
           "format": "time_series",
           "instant": true,
@@ -385,7 +385,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(spring_kafka_template_seconds_count{result=\"success\"}) or vector(0))[1m:5s])",
+          "expr": "sum(increase(spring_kafka_template_seconds_count{result=\"success\"}[1m])) or vector(0)",
           "legendFormat": "보냄",
           "format": "time_series",
           "instant": false,
@@ -397,7 +397,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(spring_kafka_listener_seconds_count{result=\"success\",group!=\"none\"}) or vector(0))[1m:5s])",
+          "expr": "sum(increase(spring_kafka_listener_seconds_count{result=\"success\"}[1m])) or vector(0)",
           "legendFormat": "처리함",
           "format": "time_series",
           "instant": false,
@@ -482,7 +482,7 @@
     {
       "type": "timeseries",
       "title": "처리 실패 (1분당)",
-      "description": "Prometheus가 수집 간격 사이를 추정해 계산하므로 실제 건수와 조금 다를 수 있습니다.",
+      "description": "Prometheus가 수집 간격 사이를 추정해 계산하므로 실제 건수와 조금 다를 수 있습니다. Prometheus를 나중에 켜거나 수집이 5분 넘게 끊기면, 1분쯤 그전 건수가 함께 보입니다.",
       "targets": [
         {
           "refId": "A",
@@ -490,7 +490,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(spring_kafka_listener_seconds_count{result=\"failure\",exception!=\"KafkaBackoffException\"}) or vector(0))[1m:5s])",
+          "expr": "sum((increase(spring_kafka_listener_seconds_count{result=\"failure\",exception!=\"KafkaBackoffException\"}[1m]) and last_over_time(spring_kafka_listener_seconds_count{result=\"failure\",exception!=\"KafkaBackoffException\"}[5m] offset 1m)) or (spring_kafka_listener_seconds_count{result=\"failure\",exception!=\"KafkaBackoffException\"} unless last_over_time(spring_kafka_listener_seconds_count{result=\"failure\",exception!=\"KafkaBackoffException\"}[5m] offset 1m))) or vector(0)",
           "legendFormat": "실패",
           "format": "time_series",
           "instant": false,
@@ -568,7 +568,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sort_desc(sum by (group) (spring_kafka_listener_seconds_count{result=\"success\",group!=\"none\"}) > 0)",
+          "expr": "sort_desc(sum by (group) (spring_kafka_listener_seconds_count{result=\"success\"}) > 0)",
           "legendFormat": "{{group}}",
           "format": "time_series",
           "instant": true,
@@ -724,7 +724,7 @@
     {
       "type": "timeseries",
       "title": "HTTP 요청 (1분당)",
-      "description": "10-1번(트랜잭션 롤백)은 일부러 409를 응답합니다. Prometheus가 수집 간격 사이를 추정해 계산하므로 실제 건수와 조금 다를 수 있습니다.",
+      "description": "10-1번(트랜잭션 롤백)은 일부러 409를 응답합니다. Prometheus가 수집 간격 사이를 추정해 계산하므로 실제 건수와 조금 다를 수 있습니다. Prometheus를 나중에 켜거나 수집이 5분 넘게 끊기면, 1분쯤 그전 건수가 함께 보입니다.",
       "targets": [
         {
           "refId": "A",
@@ -732,7 +732,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(http_server_requests_seconds_count{uri!~\"/actuator.*\",status!~\"[45]..\"}) or vector(0))[1m:5s])",
+          "expr": "sum((increase(http_server_requests_seconds_count{uri!~\"/actuator.*\",status!~\"[45]..\"}[1m]) and last_over_time(http_server_requests_seconds_count{uri!~\"/actuator.*\",status!~\"[45]..\"}[5m] offset 1m)) or (http_server_requests_seconds_count{uri!~\"/actuator.*\",status!~\"[45]..\"} unless last_over_time(http_server_requests_seconds_count{uri!~\"/actuator.*\",status!~\"[45]..\"}[5m] offset 1m))) or vector(0)",
           "legendFormat": "정상",
           "format": "time_series",
           "instant": false,
@@ -744,7 +744,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(http_server_requests_seconds_count{uri!~\"/actuator.*\",status=~\"[45]..\"}) or vector(0))[1m:5s])",
+          "expr": "sum((increase(http_server_requests_seconds_count{uri!~\"/actuator.*\",status=~\"[45]..\"}[1m]) and last_over_time(http_server_requests_seconds_count{uri!~\"/actuator.*\",status=~\"[45]..\"}[5m] offset 1m)) or (http_server_requests_seconds_count{uri!~\"/actuator.*\",status=~\"[45]..\"} unless last_over_time(http_server_requests_seconds_count{uri!~\"/actuator.*\",status=~\"[45]..\"}[5m] offset 1m))) or vector(0)",
           "legendFormat": "오류 (4xx, 5xx)",
           "format": "time_series",
           "instant": false,

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +29,19 @@ class MetricsTests {
 			.containsPattern("spring_kafka_listener_seconds_count\\{.*group=\"basic-group\".*result=\"success\".*}")
 			.contains("spring_kafka_listener_seconds_bucket", "http_server_requests_seconds_bucket",
 					"jvm_memory_used_bytes"));
+	}
+
+	@Test
+	@DisplayName("직접 만든 응답 컨테이너를 포함해 모든 리스너 지표에 컨슈머 그룹 이름이 붙는다")
+	void tagEveryListenerWithGroup() {
+		assertThat(this.mvc.post().uri("/api/request-reply").contentType(MediaType.APPLICATION_JSON).content("""
+				{"orderId": "metrics-1", "customerId": "user-1", "product": "keyboard", "amount": 1000}
+				""")).hasStatusOk();
+
+		await().untilAsserted(() -> assertThat(this.mvc.get().uri("/actuator/prometheus")).hasStatusOk()
+			.bodyText()
+			.contains("group=\"request-reply-client-group\"")
+			.doesNotContain("group=\"none\""));
 	}
 
 }

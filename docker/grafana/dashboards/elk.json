@@ -396,7 +396,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(kafka_topic_partition_current_offset{topic=\"example.logs\"}) or vector(0))[1m:5s])",
+          "expr": "sum(increase(kafka_topic_partition_current_offset{topic=\"example.logs\"}[1m])) or vector(0)",
           "legendFormat": "Kafka",
           "format": "time_series",
           "instant": false,
@@ -474,7 +474,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(logstash_stats_pipeline_events_out{pipeline=\"main\"}) or vector(0))[1m:5s])",
+          "expr": "sum(increase(logstash_stats_pipeline_events_out{pipeline=\"main\"}[1m])) or vector(0)",
           "legendFormat": "Logstash",
           "format": "time_series",
           "instant": false,
@@ -544,7 +544,7 @@
     {
       "type": "timeseries",
       "title": "③ Elasticsearch에 저장된 로그 (1분당)",
-      "description": "세 그래프의 모양이 같으면 정상입니다. 어느 한 곳부터 낮아지면 그 단계가 막힌 것입니다. Prometheus가 수집 간격 사이를 추정해 계산하므로 실제 건수와 조금 다를 수 있습니다.",
+      "description": "세 그래프의 모양이 같으면 정상입니다. 어느 한 곳부터 낮아지면 그 단계가 막힌 것입니다. Prometheus가 수집 간격 사이를 추정해 계산하므로 실제 건수와 조금 다를 수 있습니다. Prometheus를 나중에 켜거나 수집이 5분 넘게 끊기면, 1분쯤 그전 건수가 함께 보입니다.",
       "targets": [
         {
           "refId": "A",
@@ -552,7 +552,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase((sum(elasticsearch_indices_docs_primary{index=~\".ds-logs-kafka.examples-.*\"}) or vector(0))[1m:5s])",
+          "expr": "sum((increase(elasticsearch_indices_docs_primary{index=~\".ds-logs-kafka.examples-.*\"}[1m]) and last_over_time(elasticsearch_indices_docs_primary{index=~\".ds-logs-kafka.examples-.*\"}[5m] offset 1m)) or (elasticsearch_indices_docs_primary{index=~\".ds-logs-kafka.examples-.*\"} unless last_over_time(elasticsearch_indices_docs_primary{index=~\".ds-logs-kafka.examples-.*\"}[5m] offset 1m))) or vector(0)",
           "legendFormat": "Elasticsearch",
           "format": "time_series",
           "instant": false,
@@ -622,7 +622,7 @@
     {
       "type": "timeseries",
       "title": "밀린 로그 추이",
-      "description": "Logstash를 멈추면 쌓이고, 다시 켜면 줄어듭니다. 그동안 로그는 Kafka에 남아 있어서 잃어버리지 않습니다.",
+      "description": "Logstash를 멈추면 쌓이고, 다시 켜면 줄어듭니다. 그동안 로그는 Kafka에 하루 동안 남아 있습니다.",
       "targets": [
         {
           "refId": "A",
