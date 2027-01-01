@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+	<!-- 콘솔 출력은 Spring Boot 기본 설정을 그대로 쓴다. -->
+	<include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+	<include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+	<springProperty name="KAFKA_BOOTSTRAP_SERVERS" source="spring.kafka.bootstrap-servers"/>
+
+	<appender name="KAFKA" class="com.example.kafka.logging.KafkaLogAppender">
+		<bootstrapServers>${KAFKA_BOOTSTRAP_SERVERS}</bootstrapServers>
+		<topic>example.logs</topic>
+		<!-- Elasticsearch의 공통 필드 규격(ECS)에 맞춘 JSON. Logstash에서 로그 형식을 따로 해석하지 않아도 된다. -->
+		<encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+			<format>ecs</format>
+		</encoder>
+	</appender>
+
+	<!-- 별도 스레드에서 보낸다. Kafka가 느리거나 멈추면 기다리지 않고 로그를 버려서 애플리케이션을 지킨다. -->
+	<appender name="ASYNC_KAFKA" class="ch.qos.logback.classic.AsyncAppender">
+		<queueSize>1024</queueSize>
+		<discardingThreshold>0</discardingThreshold>
+		<neverBlock>true</neverBlock>
+		<maxFlushTime>5000</maxFlushTime>
+		<appender-ref ref="KAFKA"/>
+	</appender>
+
+	<root level="INFO">
+		<appender-ref ref="CONSOLE"/>
+		<appender-ref ref="ASYNC_KAFKA"/>
+	</root>
+</configuration>

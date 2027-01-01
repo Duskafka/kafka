@@ -35,17 +35,22 @@ configurations {
 }
 
 dependencies {
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-kafka'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.apache.kafka:kafka-streams'
 	implementation "org.apache.avro:avro:${avroVersion}"
 	implementation "io.confluent:kafka-avro-serializer:${confluentVersion}"
 
+	// 지표를 Prometheus 형식(/actuator/prometheus)으로 내보낸다.
+	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+
 	// avro-tools는 필요한 라이브러리가 모두 들어 있는 실행용 jar라서 하위 의존성을 받지 않는다.
 	avroTools("org.apache.avro:avro-tools:${avroVersion}") {
 		transitive = false
 	}
 
+	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-kafka-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

@@ -3,6 +3,7 @@
 
 @host = http://localhost:8080
 @registry = http://localhost:8081
+@elasticsearch = http://localhost:9200
 
 ### 1. basic - 문자열 보내고 받기
 POST {{host}}/api/basic?message=hello
@@ -180,4 +181,22 @@ Content-Type: application/vnd.schemaregistry.v1+json
 
 {
   "schema": "{\"type\":\"record\",\"name\":\"OrderCreated\",\"namespace\":\"com.example.kafka.avro\",\"fields\":[{\"name\":\"orderId\",\"type\":\"string\"},{\"name\":\"product\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"name\":\"coupon\",\"type\":\"string\"}]}"
+}
+
+### 19. metrics - 앱이 Prometheus에 내보내는 지표
+GET {{host}}/actuator/prometheus
+
+### 20. logging - Elasticsearch에 저장된 로그에서 최근 ERROR 찾기
+# 20번 요청들은 ELK를 띄우고 elk 프로필로 실행했을 때만 동작합니다. (README의 "로그 파이프라인" 참고)
+GET {{elasticsearch}}/logs-kafka.examples-default/_search?q=log.level:ERROR&sort=@timestamp:desc&size=5
+
+### 20-1. logging - 예제별 로그 수 집계
+POST {{elasticsearch}}/logs-kafka.examples-default/_search
+Content-Type: application/json
+
+{
+  "size": 0,
+  "aggs": {
+    "examples": { "terms": { "field": "labels.example", "size": 20 } }
+  }
 }
