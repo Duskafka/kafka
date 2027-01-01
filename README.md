@@ -3,6 +3,7 @@
 Apache Kafka의 기본 사용법부터 주요 기능까지 직접 실행해 볼 수 있는 Spring Boot 예제입니다.
 앱을 하나 띄우고 `.http` 파일의 요청을 보내면, 메시지가 오가는 과정이 로그에 나옵니다.
 필요하면 Grafana로 처리 현황을 보고, ELK로 로그를 모아 검색할 수도 있습니다.
+브로커 3대를 띄우고 하나씩 멈춰 보는 장애 실습도 있습니다.
 
 - Java 21, Spring Boot 4.2, Spring for Apache Kafka 4.2
 - Apache Kafka 4.4 (Docker Compose, KRaft 모드라서 ZooKeeper가 필요 없음)
@@ -73,6 +74,7 @@ docker compose --profile "*" down
 | 18 | `avro` | Avro와 Schema Registry | 아래 [Avro 예제](#avro-예제) 참고 |
 | 19 | `metrics` | 처리량, 실패, lag을 Grafana로 보기 | 아래 [모니터링](#모니터링-prometheus와-grafana) 참고 |
 | 20 | `logging` | 로그를 Kafka로 모아 Kibana에서 검색 | 아래 [로그 파이프라인](#로그-파이프라인-elk) 참고 |
+| 21 | `replication` | 브로커 3대로 복제와 장애 실습 | 아래 [브로커 장애 실습](#브로커-장애-실습-브로커-3대) 참고 |
 
 ## 핵심 개념
 
@@ -127,7 +129,7 @@ docker compose --profile monitoring up -d
 | 대시보드 | 볼 수 있는 것 |
 |---|---|
 | 1. 애플리케이션 | 그룹별 처리 횟수, 처리 시간, 실패 원인, HTTP 요청, 메모리 |
-| 2. Kafka | 컨슈머 그룹의 lag, 토픽별 메시지 수, DLT, 알림 |
+| 2. Kafka | 컨슈머 그룹의 lag, 토픽별 메시지 수, DLT, 알림, 복제 현황 |
 | 3. 로그 파이프라인 (ELK) | 로그가 Kafka, Logstash, Elasticsearch를 차례로 지나가는지 (ELK를 켰을 때만) |
 
 ```text
@@ -136,12 +138,13 @@ Spring Boot 앱 ──(/actuator/prometheus)──┐
 Kafka ──> kafka-exporter ────────────────┘
 ```
 
-알림 규칙은 두 개이고, Kafka 대시보드의 `알림` 칸에 나옵니다. 메일이나 Slack으로 보내지는 않습니다.
+알림 규칙은 세 개이고, Kafka 대시보드의 `알림` 칸에 나옵니다. 메일이나 Slack으로 보내지는 않습니다.
 
 | 알림 | 조건 | 직접 확인하려면 |
 |---|---|---|
 | DLT에 메시지가 들어옴 | 최근 5분 안에 DLT로 들어온 메시지가 있음 | 8번 요청 |
 | 컨슈머 그룹이 밀리고 있음 | 10건 넘게 밀린 상태가 1분 동안 계속됨 | 13-1번을 한 번 보내 처리시키고, 13번으로 멈춘 뒤, 13-1번을 11번 이상 보내기 |
+| 복제본이 부족함 | 복제가 덜 된 파티션이 30초 동안 계속 있음 | [브로커 장애 실습](#브로커-장애-실습-브로커-3대)에서 브로커를 하나 멈추기 |
 
 > 메시지를 한 번도 처리하지 않은 그룹은 커밋 기록이 없어서 lag이 나오지 않습니다(kafka-exporter의 한계). 그래서 먼저 한 건을 처리시켜야 합니다.
 
@@ -194,6 +197,114 @@ docker compose --profile monitoring --profile elk up -d
 
 > 인증을 끈 개발용 설정입니다. 내 PC에서만 접속할 수 있게 포트를 `127.0.0.1`에만 열었습니다. 운영에서는 반드시 인증을 켜야 합니다.
 
+## 브로커 장애 실습 (브로커 3대)
+
+운영에서는 브로커가 한 대 멈춰도 계속 쓸 수 있도록 메시지를 여러 브로커에 복제합니다. 브로커를 직접 멈춰 보면서, 언제까지 버티고 언제 메시지를 잃는지 확인합니다.
+
+- **리더와 복제본:** 파티션마다 리더가 하나 있고, 읽기와 쓰기는 리더가 맡습니다. 나머지 브로커는 리더의 데이터를 복사해 둡니다.
+- **ISR:** 리더를 잘 따라잡고 있는 복제본의 목록입니다(리더 포함). 리더가 멈추면 여기에 있던 브로커가 새 리더가 됩니다.
+- **`min.insync.replicas`:** `acks=all` 전송을 받아 주는 데 필요한 최소 ISR 수입니다. 이 실습에서는 2입니다.
+
+### 준비
+
+기본 구성과 Grafana 포트가 겹치므로 먼저 종료합니다.
+
+```bash
+docker compose --profile "*" down
+```
+
+```bash
+docker compose -f compose.cluster.yaml --profile monitoring up -d --wait
+```
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=cluster'
+```
+
+21번 요청을 보내면 리더가 1번 브로커(`kafka-1`)이고 ISR이 `[1, 2, 3]`인 것을 볼 수 있습니다. Grafana에서는 [Kafka 대시보드](http://localhost:3000/d/kafka-broker) 맨 아래에 같은 정보가 나옵니다.
+
+### 실습 1. 리더가 멈춰도 계속 동작한다
+
+1. 리더를 멈춥니다.
+
+   ```bash
+   docker compose -f compose.cluster.yaml stop kafka-1
+   ```
+
+2. 21번을 보내면 리더가 다른 브로커로 바뀌었고 ISR에서 1번이 빠졌습니다. 21-1번으로 메시지를 보내면 그대로 성공하고, 앱 로그에도 `수신`이 나옵니다.
+3. 다시 켭니다. 10초쯤 지나면 밀린 데이터를 따라잡고 ISR로 돌아옵니다.
+
+   ```bash
+   docker compose -f compose.cluster.yaml start kafka-1
+   ```
+
+4. 돌아온 브로커가 바로 리더가 되지는 않습니다. Kafka가 5분마다 확인해서 처음 리더로 되돌리는데, 다음 실습은 `kafka-1`이 리더일 때 시작하므로 지금 되돌립니다.
+
+   ```bash
+   docker exec kafka-2 /opt/kafka/bin/kafka-leader-election.sh --bootstrap-server kafka-2:9092 --election-type preferred --all-topic-partitions
+   ```
+
+### 실습 2. `acks`에 따라 결과가 다르다
+
+1. 브로커를 2대 멈춥니다.
+
+   ```bash
+   docker compose -f compose.cluster.yaml stop kafka-2 kafka-3
+   ```
+
+2. 21-1번(`acks=all`), 21-2번(`acks=1`), 21-3번(`acks=0`)을 차례로 보냅니다.
+3. 21-4번으로 컨슈머가 읽을 수 있는 메시지를 확인합니다.
+4. 다시 켜고, 10초쯤 뒤에 21-4번을 한 번 더 보냅니다.
+
+   ```bash
+   docker compose -f compose.cluster.yaml start kafka-2 kafka-3
+   ```
+
+| 살아 있는 브로커 | `acks=all` | `acks=1` | `acks=0` |
+|---|---|---|---|
+| 3대 | 성공 | 성공 | 성공 |
+| 2대 | 성공 | 성공 | 성공 |
+| 1대 | **실패** (10초 동안 재시도한 뒤 503) | 성공 | 성공 |
+
+- **`acks=all`이 실패하는 것이 정상입니다.** 복제본이 부족해서 안전하게 저장할 수 없다고 알려 주는 것입니다. 앱 로그에 이유인 `NOT_ENOUGH_REPLICAS`가 나옵니다.
+- **`acks=1`로 보낸 메시지는 성공했는데도 21-4번에 나오지 않습니다.** 컨슈머는 충분히 복제된 메시지만 읽을 수 있습니다. 브로커를 다시 켜면 복제된 뒤에 나타납니다.
+- **`acks=0`의 `offset`은 항상 `-1`입니다.** 응답을 받지 않으므로 저장됐는지 알 수 없습니다.
+
+### 실습 3. 성공했다고 들은 메시지가 사라진다
+
+1. 다시 2대를 멈추고, 21-2번(`acks=1`)으로 메시지를 보냅니다. 성공이라고 나오고, 응답의 `offset`이 이 메시지의 위치입니다.
+
+   ```bash
+   docker compose -f compose.cluster.yaml stop kafka-2 kafka-3
+   ```
+
+2. 메시지가 복제되기 전에 하나 남은 브로커도 강제로 종료하고, 나머지 2대를 켭니다.
+
+   ```bash
+   docker compose -f compose.cluster.yaml kill kafka-1
+   ```
+
+   ```bash
+   docker compose -f compose.cluster.yaml start kafka-2 kafka-3
+   ```
+
+3. 10초쯤 뒤에 21-4번을 보내면 방금 보낸 메시지가 없습니다. 새 리더는 그 메시지를 받은 적이 없기 때문입니다.
+4. `kafka-1`을 다시 켜도 돌아오지 않습니다. 새 리더의 데이터에 맞추면서 자기만 갖고 있던 메시지를 지웁니다.
+
+   ```bash
+   docker compose -f compose.cluster.yaml start kafka-1
+   ```
+
+`acks=all`이었다면 1번에서 실패했을 것이므로, 앱이 알아채고 다시 보낼 수 있습니다. 그래서 잃으면 안 되는 메시지는 **복제본 3개, `min.insync.replicas=2`, `acks=all`** 조합으로 보냅니다.
+
+### 종료
+
+```bash
+docker compose -f compose.cluster.yaml --profile "*" down
+```
+
+> 1번부터 17번까지의 예제도 `cluster` 프로필에서 그대로 쓸 수 있습니다. Avro와 ELK는 브로커 1대인 기본 구성에서만 동작합니다. 컨트롤러는 1대만 두었으므로 `kafka-controller`는 멈추지 마세요. 운영에서는 컨트롤러도 3대 이상 둡니다.
+
 ## 테스트
 
 내장 브로커를 쓰므로 Docker 없이 실행됩니다.
@@ -232,5 +343,6 @@ docker exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server loc
 | Grafana에서 `앱 상태`가 `중지`로 나온다 | 앱이 8080 포트에서 실행 중인지 확인하세요. Linux에서는 방화벽이 컨테이너에서 오는 접속을 막고 있을 수도 있습니다. |
 | Grafana에서 Logstash와 Elasticsearch가 `중지`로 나온다 | `elk` 프로필을 켜지 않았다면 정상입니다. |
 | Kibana에 로그가 없다 | 앱을 `elk` 프로필로 실행했는지, 화면 오른쪽 위의 조회 기간이 맞는지 확인하세요. |
+| `container name "/grafana" is already in use` 오류가 난다 | 기본 구성과 브로커 3대 구성을 함께 띄울 수 없습니다. 먼저 띄운 쪽을 `down`으로 종료하세요. |
 | 15번에서 스레드 하나만 처리한다 | 앱을 시작한 직후라 다른 컨슈머가 아직 합류하지 않았습니다. 잠시 뒤 다시 보내세요. |
 | 2-1번, 9번, 10-2번에서 `ERROR` 로그가 나온다 | 실패 상황을 일부러 만드는 예제라서 정상입니다. |

@@ -1,0 +1,109 @@
+# 브로커 3대로 복제와 장애를 실습하는 구성. (README의 "브로커 장애 실습" 참고)
+# 실행:             docker compose -f compose.cluster.yaml up -d --wait
+# Grafana도 함께:   docker compose -f compose.cluster.yaml --profile monitoring up -d --wait
+# 종료:             docker compose -f compose.cluster.yaml --profile "*" down
+name: kafka-cluster
+
+x-kafka: &kafka
+  image: apache/kafka:4.4.0
+  environment: &kafka-env
+    KAFKA_CONTROLLER_QUORUM_VOTERS: 4@kafka-controller:9093
+    KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+    KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+
+    # 메시지를 브로커 3대에 복제하고, 그중 2대 이상에 저장돼야 acks=all 전송을 성공으로 본다.
+    # 그래서 1대가 멈춰도 데이터를 지키면서 계속 쓸 수 있다. 운영에서 가장 많이 쓰는 조합이다.
+    KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+    KAFKA_MIN_INSYNC_REPLICAS: 2
+
+    KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    # 노드마다 JVM이 하나씩 뜨므로 힙을 기본값(1GB)보다 줄인다.
+    KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+
+services:
+  # 클러스터의 상태를 관리하고, 브로커가 멈추면 새 리더를 정한다. 브로커와 나눠 두어야 브로커를 여러 대 멈춰도 계속 동작한다.
+  # 운영에서는 컨트롤러도 3대 이상 둔다. 여기서는 브로커 장애에 집중하려고 1대만 둔다.
+  kafka-controller:
+    <<: *kafka
+    container_name: kafka-controller
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 4
+      KAFKA_PROCESS_ROLES: controller
+      KAFKA_LISTENERS: CONTROLLER://:9093
+
+  # HOST: 내 PC에서 접속(localhost:19092), INTERNAL: 다른 컨테이너에서 접속(kafka-1:9092)
+  kafka-1: &broker
+    <<: *kafka
+    container_name: kafka-1
+    depends_on: [kafka-controller]
+    ports:
+      - "19092:19092"
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker
+      KAFKA_LISTENERS: HOST://:19092,INTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:19092,INTERNAL://kafka-1:9092
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server $$(hostname):9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  kafka-2:
+    <<: *broker
+    container_name: kafka-2
+    ports:
+      - "29092:29092"
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker
+      KAFKA_LISTENERS: HOST://:29092,INTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:29092,INTERNAL://kafka-2:9092
+
+  kafka-3:
+    <<: *broker
+    container_name: kafka-3
+    ports:
+      - "39092:39092"
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_PROCESS_ROLES: broker
+      KAFKA_LISTENERS: HOST://:39092,INTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:39092,INTERNAL://kafka-3:9092
+
+  # ---------- monitoring: Prometheus와 Grafana는 compose.yaml의 설정을 그대로 쓴다 ----------
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0
+    container_name: kafka-exporter
+    profiles: [monitoring]
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    command:
+      - --kafka.server=kafka-1:9092
+      - --kafka.server=kafka-2:9092
+      - --kafka.server=kafka-3:9092
+      - --group.exclude=^share-group$$
+      # 리더와 ISR의 변화를 빨리 볼 수 있도록 30초마다 읽던 것을 줄였다.
+      - --refresh.metadata=5s
+
+  prometheus:
+    extends:
+      file: compose.yaml
+      service: prometheus
+
+  grafana:
+    extends:
+      file: compose.yaml
+      service: grafana

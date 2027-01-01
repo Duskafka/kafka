@@ -34,8 +34,9 @@ public class TopicConfig {
 	}
 
 	private static NewTopic topic(String name, int partitions) {
-		// 브로커가 1대이므로 복제본도 1개. 운영에서는 보통 3으로 둔다.
-		return TopicBuilder.name(name).partitions(partitions).replicas(1).build();
+		// 복제본 수를 정하지 않으면 브로커의 기본값(default.replication.factor)을 따른다.
+		// 브로커가 1대인 compose.yaml에서는 1, 3대인 compose.cluster.yaml에서는 3이다.
+		return TopicBuilder.name(name).partitions(partitions).build();
 	}
 
 }

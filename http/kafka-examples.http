@@ -200,3 +200,19 @@ Content-Type: application/json
     "examples": { "terms": { "field": "labels.example", "size": 20 } }
   }
 }
+
+### 21. replication - 살아 있는 브로커, 리더, ISR 확인
+# 21번 요청들은 브로커 3대를 띄우고 cluster 프로필로 실행했을 때만 동작합니다. (README의 "브로커 장애 실습" 참고)
+GET {{host}}/api/replication/status
+
+### 21-1. replication - acks=all: ISR 전체에 저장되면 성공
+POST {{host}}/api/replication?message=all&acks=all
+
+### 21-2. replication - acks=1: 리더에만 저장되면 성공
+POST {{host}}/api/replication?message=one&acks=1
+
+### 21-3. replication - acks=0: 응답을 기다리지 않음
+POST {{host}}/api/replication?message=zero&acks=0
+
+### 21-4. replication - 컨슈머가 읽을 수 있는 메시지
+GET {{host}}/api/replication/messages
