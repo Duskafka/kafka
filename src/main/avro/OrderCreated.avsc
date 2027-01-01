@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "OrderCreated",
+  "namespace": "com.example.kafka.avro",
+  "doc": "주문 생성 이벤트",
+  "fields": [
+    { "name": "orderId", "type": "string" },
+    { "name": "product", "type": "string" },
+    { "name": "amount", "type": "long" }
+  ]
+}

@@ -1,0 +1,183 @@
+# IntelliJ IDEA 또는 VS Code(REST Client 확장)에서 요청을 하나씩 실행하고, 애플리케이션 로그를 확인하세요.
+# 준비: docker compose up -d  →  ./gradlew bootRun
+
+@host = http://localhost:8080
+@registry = http://localhost:8081
+
+### 1. basic - 문자열 보내고 받기
+POST {{host}}/api/basic?message=hello
+
+### 2. json - 객체를 JSON으로 보내고 받기
+POST {{host}}/api/json
+Content-Type: application/json
+
+{
+  "orderId": "order-1",
+  "customerId": "user-1",
+  "product": "keyboard",
+  "amount": 50000
+}
+
+### 2-1. json - 깨진 메시지를 보내도 컨슈머가 멈추지 않는다 (ERROR 로그 1번 후 건너뜀)
+POST {{host}}/api/json/broken
+
+### 3. partition - 키가 같으면 항상 같은 파티션, 키가 달라도 파티션은 같을 수 있다
+POST {{host}}/api/partition?keys=user-1,user-2,user-4,user-8&count=3
+
+### 4. header - 헤더와 메타데이터 읽기
+POST {{host}}/api/header?message=hello&traceId=trace-123
+
+### 5. batch - 최대 5건씩 묶어서 받기
+POST {{host}}/api/batch?count=12
+
+### 6. manual-ack - 처리 후 직접 커밋
+POST {{host}}/api/manual-ack?message=hello
+
+### 6-1. manual-ack - 첫 시도는 nack, 1초 뒤 다시 받아서 커밋
+POST {{host}}/api/manual-ack?message=retry-me
+
+### 7. filter - 리스너에 도착하지 않는 메시지
+POST {{host}}/api/filter?message=normal
+
+### 7-1. filter - 리스너에 도착하는 메시지
+POST {{host}}/api/filter?message=IMPORTANT-notice
+
+### 8. 블로킹 재시도 - 3번 시도 후 DLT로 이동
+POST {{host}}/api/errors/blocking?message=fail-1
+
+### 8-1. 블로킹 재시도 - 재시도 없이 바로 DLT로 이동
+POST {{host}}/api/errors/blocking?message=invalid-1
+
+### 9. 논블로킹 재시도 - 아래 9-1과 이어서 실행하면 9-1이 먼저 처리된다
+POST {{host}}/api/errors/non-blocking?message=fail-2
+
+### 9-1. 논블로킹 재시도 - 정상 메시지
+POST {{host}}/api/errors/non-blocking?message=ok-2
+
+### 10. transaction - 커밋: 주문과 결제 메시지가 함께 보인다
+POST {{host}}/api/transaction?orderId=100
+
+### 10-1. transaction - 롤백: read_uncommitted에서만 주문 메시지가 보인다 (응답 409)
+POST {{host}}/api/transaction?orderId=200&fail=true
+
+### 10-2. transaction - 소비-처리-발행: 처리는 2번 시도하지만 결과는 1번만 나온다
+POST {{host}}/api/transaction/pipeline?message=retry-once
+
+### 11. request-reply - 승인 응답
+POST {{host}}/api/request-reply
+Content-Type: application/json
+
+{
+  "orderId": "order-11",
+  "customerId": "user-1",
+  "product": "keyboard",
+  "amount": 50000
+}
+
+### 11-1. request-reply - 한도 초과 응답
+POST {{host}}/api/request-reply
+Content-Type: application/json
+
+{
+  "orderId": "order-12",
+  "customerId": "user-1",
+  "product": "server",
+  "amount": 2000000
+}
+
+### 12. seek - 메시지 보내기
+POST {{host}}/api/seek/messages?message=replay-me
+
+### 12-1. seek - 처음부터 다시 읽기
+POST {{host}}/api/seek/beginning
+
+### 12-2. seek - 60초 전에 발행된 메시지부터 다시 읽기
+POST {{host}}/api/seek/rewind?seconds=60
+
+### 13. pause - 리스너 일시정지
+POST {{host}}/api/listener/pause
+
+### 13-1. pause - 멈춘 동안 보낸 메시지는 쌓이기만 한다
+POST {{host}}/api/listener/messages?message=while-paused
+
+### 13-2. pause - 상태 확인
+GET {{host}}/api/listener/status
+
+### 13-3. pause - 재개하면 쌓인 메시지부터 처리
+POST {{host}}/api/listener/resume
+
+### 14. interceptor - 전송 전, 리스너 호출 전후 로그
+POST {{host}}/api/interceptor?message=hello
+
+### 15. share-group - 파티션 1개를 컨슈머 3개가 나눠 처리 (로그의 thread 확인)
+POST {{host}}/api/share-group?message=work&count=9
+
+### 15-1. share-group - 한 번 돌려보낸 뒤 다시 받아서 처리
+POST {{host}}/api/share-group?message=release-me
+
+### 15-2. share-group - 버리고 다시 받지 않음
+POST {{host}}/api/share-group?message=reject-me
+
+### 16. admin - 토픽 목록
+GET {{host}}/api/admin/topics
+
+### 16-1. admin - 토픽 만들기 (이름은 example.admin.으로 시작해야 한다)
+POST {{host}}/api/admin/topics?name=example.admin.demo&partitions=3
+
+### 16-2. admin - 토픽 조회
+GET {{host}}/api/admin/topics/example.admin.demo
+
+### 16-3. admin - 토픽 지우기
+DELETE {{host}}/api/admin/topics/example.admin.demo
+
+### 16-4. admin - 컨슈머 그룹의 lag 조회
+GET {{host}}/api/admin/groups/partition-order-group/lag
+
+### 17. streams - 일반 주문: 매출 집계에만 반영
+POST {{host}}/api/streams/orders
+Content-Type: application/json
+
+{
+  "orderId": "order-17",
+  "customerId": "user-1",
+  "product": "keyboard",
+  "amount": 50000
+}
+
+### 17-1. streams - 고액 주문: large-orders 토픽에도 전달
+POST {{host}}/api/streams/orders
+Content-Type: application/json
+
+{
+  "orderId": "order-18",
+  "customerId": "user-2",
+  "product": "keyboard",
+  "amount": 150000
+}
+
+### 17-2. streams - 상품별 매출 조회
+GET {{host}}/api/streams/sales/keyboard
+
+### 18. avro - 스키마를 등록하고 Avro로 보내기
+# 18번 요청들은 Schema Registry를 띄우고 avro 프로필로 실행했을 때만 동작합니다.
+# docker compose --profile avro up -d  →  ./gradlew bootRun --args='--spring.profiles.active=avro'
+POST {{host}}/api/avro?orderId=order-19&product=keyboard&amount=50000
+
+### 18-1. avro - 등록된 스키마 확인
+GET {{registry}}/subjects/example.avro-value/versions/latest
+
+### 18-2. avro - 호환되는 변경: 기본값이 있는 필드 추가 (is_compatible: true)
+POST {{registry}}/compatibility/subjects/example.avro-value/versions/latest
+Content-Type: application/vnd.schemaregistry.v1+json
+
+{
+  "schema": "{\"type\":\"record\",\"name\":\"OrderCreated\",\"namespace\":\"com.example.kafka.avro\",\"fields\":[{\"name\":\"orderId\",\"type\":\"string\"},{\"name\":\"product\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"name\":\"coupon\",\"type\":[\"null\",\"string\"],\"default\":null}]}"
+}
+
+### 18-3. avro - 호환되지 않는 변경: 기본값이 없는 필드 추가 (is_compatible: false)
+POST {{registry}}/compatibility/subjects/example.avro-value/versions/latest
+Content-Type: application/vnd.schemaregistry.v1+json
+
+{
+  "schema": "{\"type\":\"record\",\"name\":\"OrderCreated\",\"namespace\":\"com.example.kafka.avro\",\"fields\":[{\"name\":\"orderId\",\"type\":\"string\"},{\"name\":\"product\",\"type\":\"string\"},{\"name\":\"amount\",\"type\":\"long\"},{\"name\":\"coupon\",\"type\":\"string\"}]}"
+}

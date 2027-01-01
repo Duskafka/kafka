@@ -1,1 +1,148 @@
-# kafka
+# Kafka 예제 (Spring Boot)
+
+Apache Kafka의 기본 사용법부터 주요 기능까지 직접 실행해 볼 수 있는 Spring Boot 예제입니다.
+앱을 하나 띄우고 `.http` 파일의 요청을 보내면, 메시지가 오가는 과정이 로그에 나옵니다.
+
+- Java 21, Spring Boot 4.2, Spring for Apache Kafka 4.2
+- Apache Kafka 4.4 (Docker Compose, KRaft 모드라서 ZooKeeper가 필요 없음)
+
+## 시작하기
+
+JDK 21과 Docker가 필요합니다.
+
+**1. 브로커 실행**
+
+```bash
+docker compose up -d --wait
+```
+
+**2. 애플리케이션 실행**
+
+```bash
+./gradlew bootRun
+```
+
+**3. 요청 보내기**
+
+IntelliJ IDEA나 VS Code(REST Client 확장)에서 [`http/kafka-examples.http`](http/kafka-examples.http)를 열고 요청을 하나씩 실행합니다. curl을 써도 됩니다.
+
+```bash
+curl -X POST "http://localhost:8080/api/basic?message=hello"
+```
+
+애플리케이션 로그에 다음과 같이 나오면 성공입니다.
+
+```text
+[basic] 전송 성공: hello (partition=0, offset=0)
+[basic] 수신: hello
+```
+
+**4. 종료**
+
+```bash
+docker compose --profile avro down
+```
+
+데이터를 따로 저장하지 않으므로, 컨테이너를 지우면 토픽과 메시지도 모두 사라집니다.
+
+## 예제 목록
+
+위에서부터 차례로 보는 것을 권합니다. 번호는 `.http` 파일의 요청 번호입니다.
+코드는 `src/main/java/com/example/kafka/` 아래 패키지별로 나뉘어 있습니다.
+
+| 번호 | 패키지 | 내용 | 로그에서 확인할 것 |
+|---|---|---|---|
+| 1 | `basic` | 문자열 보내고 받기 | 전송 결과의 파티션과 오프셋 |
+| 2 | `json` | 객체를 JSON으로 주고받기 | 깨진 메시지가 있어도 다음 메시지를 처리함 |
+| 3 | `partition` | 키, 파티션, 컨슈머 그룹 | 같은 키는 같은 파티션으로 가고, 두 그룹이 각각 모두 받음 |
+| 4 | `header` | 헤더와 메타데이터 | `traceId`, 파티션, 발행 시각 |
+| 5 | `batch` | 여러 건을 묶어서 소비 | 12건이 최대 5건씩 나뉨 |
+| 6 | `manualack` | 직접 커밋하기 | `nack`한 메시지를 1초 뒤 다시 받음 |
+| 7 | `filter` | 조건에 맞는 메시지만 소비 | `제외`와 `수신`의 차이 |
+| 8 | `errorhandling` | 블로킹 재시도와 DLT | 3번 시도한 뒤 DLT로 이동 |
+| 9 | `errorhandling` | 논블로킹 재시도(`@RetryableTopic`) | 실패한 메시지보다 다음 메시지를 먼저 처리함 |
+| 10 | `transaction` | 트랜잭션, exactly-once | 롤백된 메시지는 `read_uncommitted`에서만 보임 |
+| 11 | `requestreply` | 요청을 보내고 응답 받기 | HTTP 응답에 처리 결과가 담김 |
+| 12 | `seek` | 지난 메시지 다시 읽기 | 같은 오프셋을 다시 받음 |
+| 13 | `pause` | 리스너 일시정지와 재개 | 재개하면 쌓인 메시지를 처리함 |
+| 14 | `interceptor` | 송수신 시점 가로채기 | 전송 전, 리스너 호출 전후 로그 |
+| 15 | `sharegroup` | 큐처럼 메시지 단위로 나눠 처리 | 파티션이 1개인데 `thread`가 여러 개 |
+| 16 | `admin` | 토픽 관리, lag 조회 | HTTP 응답 |
+| 17 | `streams` | 실시간 필터링과 집계 | 상품별 매출이 누적됨 |
+| 18 | `avro` | Avro와 Schema Registry | 아래 [Avro 예제](#avro-예제) 참고 |
+
+## 핵심 개념
+
+- **토픽과 파티션:** 토픽은 메시지를 모아 두는 곳이고, 파티션은 토픽을 나눈 단위입니다. **순서는 파티션 안에서만 보장됩니다.**
+- **키:** 키가 같으면 같은 파티션에 저장됩니다. 순서를 지켜야 하는 단위(회원 ID, 주문 ID 등)를 키로 씁니다.
+- **컨슈머 그룹:** 같은 그룹의 컨슈머는 파티션을 나눠 갖습니다. 그룹이 다르면 같은 메시지를 각자 모두 받습니다.
+- **오프셋과 커밋:** 오프셋은 파티션 안에서 메시지의 위치이고, 커밋은 "여기까지 처리했다"는 기록입니다. 소비해도 메시지는 지워지지 않아서 다시 읽을 수 있습니다.
+- **중복 처리:** 기본 설정에서는 장애가 나면 같은 메시지를 다시 받을 수 있습니다(at-least-once). 컨슈머는 같은 메시지를 두 번 처리해도 문제가 없게 만들어야 합니다.
+
+### 무엇을 골라야 할까
+
+| 상황 | 선택 |
+|---|---|
+| 실패한 메시지 때문에 순서가 바뀌면 안 된다 | 블로킹 재시도 (8번) |
+| 실패한 메시지 때문에 처리가 밀리면 안 된다 | 논블로킹 재시도 (9번) |
+| 순서가 중요하거나, 여러 서비스가 같은 이벤트를 받아야 한다 | 컨슈머 그룹 (3번) |
+| 순서는 상관없고, 작업을 여러 워커가 나눠 처리하면 된다 | Share Group (15번) |
+| 여러 팀이 메시지 형식을 공유하고 함께 바꿔 나간다 | Avro + Schema Registry (18번) |
+
+## 설정 구조
+
+[`application.yaml`](src/main/resources/application.yaml)에는 가장 단순한 문자열 설정만 있습니다. 다른 설정이 필요한 예제는 자기 패키지의 `*Config` 클래스에 전용 빈을 둡니다. JSON 설정은 여러 예제가 함께 쓰므로 `common` 패키지에 있습니다.
+
+전용 빈에 붙은 `@Bean(defaultCandidate = false)`는 Spring Boot의 기본 빈을 유지하기 위한 것입니다. 이 설정 없이 `KafkaTemplate`을 등록하면 Spring Boot가 기본 `KafkaTemplate`을 만들지 않습니다.
+
+## Avro 예제
+
+Schema Registry가 필요해서 `avro` 프로필을 켰을 때만 동작합니다.
+
+```bash
+docker compose --profile avro up -d --wait
+```
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=avro'
+```
+
+[`src/main/avro/OrderCreated.avsc`](src/main/avro/OrderCreated.avsc) 스키마로 빌드할 때 Java 클래스가 만들어집니다. 18-2번과 18-3번 요청을 보내면 스키마를 어떻게 바꿔야 기존 메시지와 호환되는지 확인할 수 있습니다.
+
+## 테스트
+
+내장 브로커를 쓰므로 Docker 없이 실행됩니다.
+
+```bash
+./gradlew test
+```
+
+## Kafka 명령어로 직접 확인하기
+
+토픽 목록:
+
+```bash
+docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+```
+
+토픽에 저장된 메시지 (Ctrl+C로 종료):
+
+```bash
+docker exec -it kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic example.basic --from-beginning
+```
+
+컨슈머 그룹의 처리 현황:
+
+```bash
+docker exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group partition-order-group
+```
+
+## 문제 해결
+
+| 증상 | 원인과 해결 |
+|---|---|
+| `Could not configure topics` 오류와 함께 종료된다 | 브로커에 연결하지 못했습니다. `docker compose ps`로 `kafka`가 `healthy`인지 확인하세요. |
+| `Cannot find a Java installation ... matching ... languageVersion=21` | JDK 21이 없습니다. 설치하거나 `build.gradle`의 `languageVersion`을 21보다 높은 설치된 버전으로 바꾸세요. |
+| 9092 포트를 이미 쓰고 있다 | 다른 Kafka가 실행 중인지 확인하세요. |
+| 15번에서 스레드 하나만 처리한다 | 앱을 시작한 직후라 다른 컨슈머가 아직 합류하지 않았습니다. 잠시 뒤 다시 보내세요. |
+| 2-1번, 9번, 10-2번에서 `ERROR` 로그가 나온다 | 실패 상황을 일부러 만드는 예제라서 정상입니다. |

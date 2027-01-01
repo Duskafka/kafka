@@ -1,0 +1,42 @@
+package com.example.kafka.requestreply;
+
+import java.util.Map;
+
+import com.example.kafka.common.JsonKafkaConfig;
+import com.example.kafka.common.OrderEvent;
+import com.example.kafka.common.Topics;
+import org.apache.kafka.clients.producer.ProducerConfig;
+
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
+import org.springframework.kafka.requestreply.ReplyingKafkaTemplate;
+import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
+
+@Configuration(proxyBeanMethods = false)
+public class RequestReplyConfig {
+
+	static final String TEMPLATE = "paymentReplyingKafkaTemplate";
+
+	/**
+	 * 요청마다 상관관계 ID를 헤더에 넣어 보내고, 응답 토픽에서 ID가 같은 메시지를 찾아 돌려주는 템플릿.
+	 * <p>
+	 * 애플리케이션을 여러 대 띄운다면 응답 그룹 ID를 인스턴스마다 다르게 해야 한다. 같으면 응답이 다른 인스턴스로 갈 수 있다.
+	 */
+	@Bean(name = TEMPLATE, defaultCandidate = false)
+	ReplyingKafkaTemplate<String, OrderEvent, PaymentResult> paymentReplyingKafkaTemplate(
+			ProducerFactory<String, OrderEvent> producerFactory,
+			@Qualifier(JsonKafkaConfig.LISTENER_FACTORY) ConcurrentKafkaListenerContainerFactory<String, PaymentResult> listenerFactory) {
+		ConcurrentMessageListenerContainer<String, PaymentResult> replyContainer = listenerFactory
+			.createContainer(Topics.REPLY);
+		replyContainer.getContainerProperties().setGroupId("request-reply-client-group");
+		return new ReplyingKafkaTemplate<>(
+				producerFactory.copyWithConfigurationOverride(
+						Map.of(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class)),
+				replyContainer);
+	}
+
+}

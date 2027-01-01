@@ -1,0 +1,75 @@
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '4.2.1'
+	id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.example'
+version = '0.0.1-SNAPSHOT'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(21)
+	}
+}
+
+repositories {
+	mavenCentral()
+	// Avro 직렬화기(kafka-avro-serializer)는 Maven Central이 아니라 Confluent 저장소에 있다.
+	maven {
+		url = 'https://packages.confluent.io/maven/'
+		content {
+			includeGroupByRegex 'io\\.confluent.*'
+		}
+	}
+}
+
+ext {
+	avroVersion = '1.12.2'
+	confluentVersion = '8.4.2'
+}
+
+configurations {
+	// Avro 코드 생성에만 쓰는 의존성. 애플리케이션 클래스패스에는 포함되지 않는다.
+	avroTools
+}
+
+dependencies {
+	implementation 'org.springframework.boot:spring-boot-starter-kafka'
+	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+	implementation 'org.apache.kafka:kafka-streams'
+	implementation "org.apache.avro:avro:${avroVersion}"
+	implementation "io.confluent:kafka-avro-serializer:${confluentVersion}"
+
+	// avro-tools는 필요한 라이브러리가 모두 들어 있는 실행용 jar라서 하위 의존성을 받지 않는다.
+	avroTools("org.apache.avro:avro-tools:${avroVersion}") {
+		transitive = false
+	}
+
+	testImplementation 'org.springframework.boot:spring-boot-starter-kafka-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// src/main/avro/*.avsc 스키마로 Java 클래스를 생성한다.
+def avroSourceDir = layout.projectDirectory.dir('src/main/avro')
+def avroOutputDir = layout.buildDirectory.dir('generated/sources/avro')
+
+def generateAvro = tasks.register('generateAvro', JavaExec) {
+	description = 'Avro 스키마(.avsc)에서 Java 클래스를 생성한다.'
+	classpath = configurations.avroTools
+	mainClass = 'org.apache.avro.tool.Main'
+	inputs.dir(avroSourceDir)
+	outputs.dir(avroOutputDir)
+	args 'compile', '-string', 'schema', avroSourceDir.asFile.path, avroOutputDir.get().asFile.path
+}
+
+sourceSets.main.java.srcDir(generateAvro)
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+}
