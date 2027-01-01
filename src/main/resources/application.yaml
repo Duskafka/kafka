@@ -25,7 +25,6 @@ spring:
       poll-timeout: 1s
     streams:
       application-id: kafka-examples-streams
-      replication-factor: 1
       # 집계 상태를 저장하는 로컬 디렉터리. 시작할 때 비우고 Kafka의 changelog 토픽에서 복구한다.
       # 이렇게 하면 브로커를 초기화했을 때 예전 집계가 섞이지 않는다. 데이터가 많다면 복구가 오래 걸리므로 끄는 것이 낫다.
       state-dir: build/kafka-streams

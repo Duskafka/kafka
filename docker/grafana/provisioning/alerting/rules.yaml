@@ -61,3 +61,31 @@ groups:
               expression: count
               conditions:
                 - evaluator: { type: gt, params: [0] }
+
+      - uid: under-replicated
+        title: 복제본이 부족함
+        # 브로커를 재시작하면 잠깐 부족해지는 것은 정상이므로 30초 동안 계속될 때만 알린다.
+        for: 30s
+        condition: threshold
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "파티션 {{ $values.count.Value }}개의 복제본이 부족합니다. 멈춘 브로커가 있는지 확인하세요."
+        data:
+          - refId: count
+            relativeTimeRange: { from: 60, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: count
+              instant: true
+              expr: sum(kafka_topic_partition_under_replicated_partition)
+          - refId: threshold
+            datasourceUid: __expr__
+            model:
+              refId: threshold
+              type: threshold
+              expression: count
+              conditions:
+                - evaluator: { type: gt, params: [0] }

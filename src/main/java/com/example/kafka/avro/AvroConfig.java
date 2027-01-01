@@ -48,7 +48,7 @@ public class AvroConfig {
 
 	@Bean
 	NewTopic avroTopic() {
-		return TopicBuilder.name(Topics.AVRO).partitions(1).replicas(1).build();
+		return TopicBuilder.name(Topics.AVRO).partitions(1).build();
 	}
 
 	/**

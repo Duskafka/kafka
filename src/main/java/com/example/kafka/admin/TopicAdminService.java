@@ -3,6 +3,7 @@ package com.example.kafka.admin;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
@@ -42,8 +43,9 @@ public class TopicAdminService {
 		if (partitions < 1) {
 			throw new IllegalArgumentException("파티션 수는 1 이상이어야 합니다: " + partitions);
 		}
-		this.admin.createTopics(List.of(new NewTopic(name, partitions, (short) 1))).all().get();
-		return new TopicInfo(name, partitions, 1);
+		// 복제본 수는 브로커의 기본값(default.replication.factor)을 따른다.
+		var result = this.admin.createTopics(List.of(new NewTopic(name, Optional.of(partitions), Optional.empty())));
+		return new TopicInfo(name, partitions, result.replicationFactor(name).get());
 	}
 
 	public void delete(String name) throws ExecutionException, InterruptedException {

@@ -5,6 +5,7 @@
 #   elk:        Elasticsearch, Logstash, Kibana (메모리를 4GB 정도 더 쓴다)
 # 예: docker compose --profile monitoring --profile elk up -d
 # 종료: docker compose --profile "*" down
+# 브로커 3대로 장애를 실습하려면 compose.cluster.yaml을 쓴다.
 services:
   kafka:
     image: apache/kafka:4.4.0

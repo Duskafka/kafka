@@ -20,7 +20,6 @@ public class LogTopicConfig {
 	NewTopic logTopic() {
 		return TopicBuilder.name(Topics.LOGS)
 			.partitions(1)
-			.replicas(1)
 			.config(TopicConfig.RETENTION_MS_CONFIG, String.valueOf(24 * 60 * 60 * 1000))
 			.build();
 	}
