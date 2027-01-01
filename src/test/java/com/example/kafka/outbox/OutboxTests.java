@@ -45,10 +45,14 @@ class OutboxTests {
 		assertThat(place("/api/outbox/orders", "outbox-2", "outbox", false)).hasStatus(HttpStatus.CREATED);
 
 		// 메시지는 저장한 순서대로 나가므로, 두 번째가 처리됐다면 첫 번째는 나가지 않은 것이다.
-		await().untilAsserted(() -> assertThat(status("outbox")).bodyJson().isLenientlyEqualTo("""
-				{"orders": ["outbox-2"], "naivePoints": 500, "idempotentPoints": 500}
-				"""));
-		assertThat(output).contains("[outbox] 발행: outbox-2").doesNotContain("[outbox] 발행: outbox-1");
+		// 포인트가 발행 로그보다 먼저 쌓일 수 있으므로 로그도 함께 기다린다.
+		await().untilAsserted(() -> {
+			assertThat(status("outbox")).bodyJson().isLenientlyEqualTo("""
+					{"orders": ["outbox-2"], "naivePoints": 500, "idempotentPoints": 500}
+					""");
+			assertThat(output).contains("[outbox] 발행: outbox-2");
+		});
+		assertThat(output).doesNotContain("[outbox] 발행: outbox-1");
 	}
 
 	@Test
