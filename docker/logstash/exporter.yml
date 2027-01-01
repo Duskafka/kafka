@@ -1,0 +1,3 @@
+logstash:
+  instances:
+    - url: http://logstash:9600

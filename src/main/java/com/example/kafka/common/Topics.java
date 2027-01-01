@@ -55,6 +55,9 @@ public final class Topics {
 
 	public static final String AVRO = "example.avro";
 
+	/** 애플리케이션 로그. 이 이름을 logback-elk.xml과 docker/logstash/pipeline.conf에서도 쓴다. */
+	public static final String LOGS = "example.logs";
+
 	private Topics() {
 	}
 

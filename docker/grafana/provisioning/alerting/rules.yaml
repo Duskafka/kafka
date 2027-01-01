@@ -1,0 +1,63 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: kafka
+    folder: Kafka 예제
+    interval: 10s
+    rules:
+      - uid: consumer-lag
+        title: 컨슈머 그룹이 밀리고 있음
+        # 잠깐 쌓였다가 처리되는 것은 정상이므로 1분 동안 계속될 때만 알린다.
+        for: 1m
+        condition: threshold
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.consumergroup }} 그룹이 {{ $labels.topic }} 토픽에서 {{ $values.lag.Value }}건 밀려 있습니다."
+        data:
+          - refId: lag
+            relativeTimeRange: { from: 60, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: lag
+              instant: true
+              expr: sum by (consumergroup, topic) (kafka_consumergroup_lag)
+          - refId: threshold
+            datasourceUid: __expr__
+            model:
+              refId: threshold
+              type: threshold
+              expression: lag
+              conditions:
+                - evaluator: { type: gt, params: [10] }
+
+      - uid: dlt-message
+        title: DLT에 메시지가 들어옴
+        # 재시도로도 해결되지 않은 메시지이므로 바로 알린다. 새로 들어오지 않으면 5분 뒤에 해제된다.
+        for: 0s
+        condition: threshold
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "최근 5분 안에 {{ $labels.topic }} 토픽으로 처리하지 못한 메시지가 들어왔습니다."
+        data:
+          - refId: count
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: count
+              instant: true
+              expr: sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~".+-dlt"}[5m]))
+          - refId: threshold
+            datasourceUid: __expr__
+            model:
+              refId: threshold
+              type: threshold
+              expression: count
+              conditions:
+                - evaluator: { type: gt, params: [0] }

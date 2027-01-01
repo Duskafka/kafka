@@ -1,0 +1,7 @@
+apiVersion: 1
+
+providers:
+  - name: kafka-examples
+    folder: Kafka 예제
+    options:
+      path: /var/lib/grafana/dashboards

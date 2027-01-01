@@ -1,5 +1,10 @@
-# 기본 실행(브로커만):      docker compose up -d
-# Avro 예제까지 실행할 때:  docker compose --profile avro up -d
+# 기본 실행(브로커만):  docker compose up -d
+# 필요한 것만 프로필로 더한다. 여러 개를 함께 켤 수도 있다.
+#   avro:       Schema Registry
+#   monitoring: Prometheus, Grafana
+#   elk:        Elasticsearch, Logstash, Kibana (메모리를 4GB 정도 더 쓴다)
+# 예: docker compose --profile monitoring --profile elk up -d
+# 종료: docker compose --profile "*" down
 services:
   kafka:
     image: apache/kafka:4.4.0
@@ -50,3 +55,133 @@ services:
       SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:19092
       SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
+
+  # ---------- monitoring: 지표 수집과 대시보드 ----------
+
+  # 컨슈머 그룹의 lag과 토픽의 오프셋을 Prometheus 지표로 바꿔 준다.
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0
+    container_name: kafka-exporter
+    profiles: [monitoring]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    # Share Group은 아직 지원하지 않아서 제외한다. 빼지 않으면 수집할 때마다 오류 로그가 남는다.
+    command: ["--kafka.server=kafka:19092", "--group.exclude=^share-group$$"]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: prometheus
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    # 컨테이너 안에서 내 PC에서 실행 중인 애플리케이션에 접속하기 위한 이름이다. (Linux에서 필요)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: grafana
+    profiles: [monitoring]
+    depends_on: [prometheus]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # 로그인하지 않아도 볼 수 있다. 수정하려면 admin / admin으로 로그인한다. (개발용)
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  # ---------- elk: 로그 파이프라인 (앱 -> Kafka -> Logstash -> Elasticsearch -> Kibana) ----------
+
+  elasticsearch:
+    image: elasticsearch:9.6.0
+    container_name: elasticsearch
+    profiles: [elk]
+    ports:
+      - "127.0.0.1:9200:9200"
+    environment:
+      discovery.type: single-node
+      # 예제를 단순하게 하려고 인증을 껐다. 내 PC에서만 접속할 수 있도록 포트를 127.0.0.1에만 연다.
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  logstash:
+    image: logstash:9.6.0
+    container_name: logstash
+    profiles: [elk]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      LS_JAVA_OPTS: -Xms512m -Xmx512m
+      XPACK_MONITORING_ENABLED: "false"
+    volumes:
+      - ./docker/logstash/pipeline.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+
+  kibana:
+    image: kibana:9.6.0
+    container_name: kibana
+    profiles: [elk]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5601:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      TELEMETRY_OPTIN: "false" # 사용 통계를 Elastic으로 보내지 않는다
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:5601/api/status > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  # Kibana에서 로그를 바로 볼 수 있도록 데이터 뷰를 한 번 등록하고 종료한다.
+  kibana-setup:
+    image: kibana:9.6.0
+    container_name: kibana-setup
+    profiles: [elk]
+    depends_on:
+      kibana:
+        condition: service_healthy
+    entrypoint:
+      - curl
+      - -sS
+      - --fail-with-body
+      - http://kibana:5601/api/data_views/data_view
+      - -H
+      - "kbn-xsrf: true"
+      - -H
+      - "Content-Type: application/json"
+      - -d
+      - '{"override": true, "data_view": {"id": "kafka-examples", "name": "Kafka 예제 로그", "title": "logs-kafka.examples-*", "timeFieldName": "@timestamp"}}'
+
+  # Logstash와 Elasticsearch의 상태를 Prometheus 지표로 바꿔 준다.
+  logstash-exporter:
+    image: kuskoman/logstash-exporter:v2.1.1
+    container_name: logstash-exporter
+    profiles: [elk]
+    depends_on: [logstash]
+    volumes:
+      - ./docker/logstash/exporter.yml:/app/config.yml:ro
+
+  elasticsearch-exporter:
+    image: prometheuscommunity/elasticsearch-exporter:v1.11.0
+    container_name: elasticsearch-exporter
+    profiles: [elk]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    command: ["--es.uri=http://elasticsearch:9200", "--es.indices"]

@@ -2,6 +2,7 @@
 
 Apache Kafka의 기본 사용법부터 주요 기능까지 직접 실행해 볼 수 있는 Spring Boot 예제입니다.
 앱을 하나 띄우고 `.http` 파일의 요청을 보내면, 메시지가 오가는 과정이 로그에 나옵니다.
+필요하면 Grafana로 처리 현황을 보고, ELK로 로그를 모아 검색할 수도 있습니다.
 
 - Java 21, Spring Boot 4.2, Spring for Apache Kafka 4.2
 - Apache Kafka 4.4 (Docker Compose, KRaft 모드라서 ZooKeeper가 필요 없음)
@@ -40,7 +41,7 @@ curl -X POST "http://localhost:8080/api/basic?message=hello"
 **4. 종료**
 
 ```bash
-docker compose --profile avro down
+docker compose --profile "*" down
 ```
 
 데이터를 따로 저장하지 않으므로, 컨테이너를 지우면 토픽과 메시지도 모두 사라집니다.
@@ -70,6 +71,8 @@ docker compose --profile avro down
 | 16 | `admin` | 토픽 관리, lag 조회 | HTTP 응답 |
 | 17 | `streams` | 실시간 필터링과 집계 | 상품별 매출이 누적됨 |
 | 18 | `avro` | Avro와 Schema Registry | 아래 [Avro 예제](#avro-예제) 참고 |
+| 19 | `metrics` | 처리량, 실패, lag을 Grafana로 보기 | 아래 [모니터링](#모니터링-prometheus와-grafana) 참고 |
+| 20 | `logging` | 로그를 Kafka로 모아 Kibana에서 검색 | 아래 [로그 파이프라인](#로그-파이프라인-elk) 참고 |
 
 ## 핵심 개념
 
@@ -109,6 +112,84 @@ docker compose --profile avro up -d --wait
 
 [`src/main/avro/OrderCreated.avsc`](src/main/avro/OrderCreated.avsc) 스키마로 빌드할 때 Java 클래스가 만들어집니다. 18-2번과 18-3번 요청을 보내면 스키마를 어떻게 바꿔야 기존 메시지와 호환되는지 확인할 수 있습니다.
 
+## 모니터링 (Prometheus와 Grafana)
+
+```bash
+docker compose --profile monitoring up -d
+```
+
+```bash
+./gradlew bootRun
+```
+
+[http://localhost:3000/dashboards](http://localhost:3000/dashboards)의 `Kafka 예제` 폴더를 엽니다. 로그인하지 않아도 볼 수 있고, 고치려면 `admin` / `admin`으로 로그인합니다.
+
+| 대시보드 | 볼 수 있는 것 |
+|---|---|
+| 1. 애플리케이션 | 그룹별 처리 횟수, 처리 시간, 실패 원인, HTTP 요청, 메모리 |
+| 2. Kafka | 컨슈머 그룹의 lag, 토픽별 메시지 수, DLT, 알림 |
+| 3. 로그 파이프라인 (ELK) | 로그가 Kafka, Logstash, Elasticsearch를 차례로 지나가는지 (ELK를 켰을 때만) |
+
+```text
+Spring Boot 앱 ──(/actuator/prometheus)──┐
+                                         ├─> Prometheus ──> Grafana
+Kafka ──> kafka-exporter ────────────────┘
+```
+
+알림 규칙은 두 개이고, Kafka 대시보드의 `알림` 칸에 나옵니다. 메일이나 Slack으로 보내지는 않습니다.
+
+| 알림 | 조건 | 직접 확인하려면 |
+|---|---|---|
+| DLT에 메시지가 들어옴 | 최근 5분 안에 DLT로 들어온 메시지가 있음 | 8번 요청 |
+| 컨슈머 그룹이 밀리고 있음 | 10건 넘게 밀린 상태가 1분 동안 계속됨 | 13-1번을 한 번 보내 처리시키고, 13번으로 멈춘 뒤, 13-1번을 11번 이상 보내기 |
+
+> 메시지를 한 번도 처리하지 않은 그룹은 커밋 기록이 없어서 lag이 나오지 않습니다(kafka-exporter의 한계). 그래서 먼저 한 건을 처리시켜야 합니다.
+
+대시보드와 알림 규칙은 [`docker/grafana`](docker/grafana)에 파일로 있습니다. 화면에서 고친 내용은 컨테이너를 지우면 사라지므로, 남기려면 파일을 고쳐야 합니다.
+
+## 로그 파이프라인 (ELK)
+
+앱의 로그를 Kafka에 모았다가 Elasticsearch에 저장하고 Kibana에서 검색합니다. 메모리를 4GB 정도 더 씁니다.
+
+```text
+Spring Boot 앱 ──> Kafka (example.logs) ──> Logstash ──> Elasticsearch ──> Kibana
+```
+
+```bash
+docker compose --profile monitoring --profile elk up -d
+```
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=elk'
+```
+
+처음에는 Kibana가 뜨는 데 1분쯤 걸립니다. 요청을 몇 개 보낸 뒤 [Kibana의 Discover](http://localhost:5601/app/discover)에서 `Kafka 예제 로그`를 고르고, 검색창에 조건을 넣습니다.
+
+| 찾을 것 | 검색어 |
+|---|---|
+| 에러 로그 | `log.level: ERROR` |
+| 특정 예제의 로그 | `labels.example: "batch"` |
+| 특정 예외 | `error.stack_trace: *IllegalStateException*` |
+
+**중간에 Kafka를 두는 이유**는 Logstash나 Elasticsearch가 멈춰도 로그를 잃어버리지 않기 때문입니다. 직접 확인해 볼 수 있습니다.
+
+1. Logstash를 멈춥니다.
+
+   ```bash
+   docker compose --profile elk stop logstash
+   ```
+
+2. 요청을 여러 개 보냅니다. ELK 대시보드에서 `밀린 로그`가 늘고, 1분이 지나면 알림이 켜집니다.
+3. 다시 켜면 멈춘 위치부터 이어서 읽어 모두 저장합니다.
+
+   ```bash
+   docker compose --profile elk start logstash
+   ```
+
+Kafka 자체가 오래 멈추면 그동안의 로그는 보내지 못하고 버립니다. 로그 때문에 앱이 멈추는 것을 막기 위해서이며, 이때도 콘솔 로그는 그대로 남습니다.
+
+> 인증을 끈 개발용 설정입니다. 내 PC에서만 접속할 수 있게 포트를 `127.0.0.1`에만 열었습니다. 운영에서는 반드시 인증을 켜야 합니다.
+
 ## 테스트
 
 내장 브로커를 쓰므로 Docker 없이 실행됩니다.
@@ -144,5 +225,8 @@ docker exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server loc
 | `Could not configure topics` 오류와 함께 종료된다 | 브로커에 연결하지 못했습니다. `docker compose ps`로 `kafka`가 `healthy`인지 확인하세요. |
 | `Cannot find a Java installation ... matching ... languageVersion=21` | JDK 21이 없습니다. 설치하거나 `build.gradle`의 `languageVersion`을 21보다 높은 설치된 버전으로 바꾸세요. |
 | 9092 포트를 이미 쓰고 있다 | 다른 Kafka가 실행 중인지 확인하세요. |
+| Grafana에서 `앱 상태`가 `중지`로 나온다 | 앱이 8080 포트에서 실행 중인지 확인하세요. Linux에서는 방화벽이 컨테이너에서 오는 접속을 막고 있을 수도 있습니다. |
+| Grafana에서 Logstash와 Elasticsearch가 `중지`로 나온다 | `elk` 프로필을 켜지 않았다면 정상입니다. |
+| Kibana에 로그가 없다 | 앱을 `elk` 프로필로 실행했는지, 화면 오른쪽 위의 조회 기간이 맞는지 확인하세요. |
 | 15번에서 스레드 하나만 처리한다 | 앱을 시작한 직후라 다른 컨슈머가 아직 합류하지 않았습니다. 잠시 뒤 다시 보내세요. |
 | 2-1번, 9번, 10-2번에서 `ERROR` 로그가 나온다 | 실패 상황을 일부러 만드는 예제라서 정상입니다. |

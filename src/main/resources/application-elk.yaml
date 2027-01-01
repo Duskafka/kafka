@@ -1,0 +1,3 @@
+# elk 프로필: 콘솔에 나오는 로그를 Kafka의 example.logs 토픽으로도 보낸다.
+logging:
+  config: classpath:logback-elk.xml

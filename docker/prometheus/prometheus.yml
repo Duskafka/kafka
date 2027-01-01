@@ -1,0 +1,22 @@
+global:
+  # 기본값은 1분이다. 예제에서 변화를 바로 볼 수 있도록 줄였다.
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: kafka-examples
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+
+  # 아래 두 개는 elk 프로필을 켰을 때만 수집된다. 켜지 않으면 Prometheus에서 DOWN으로 보이는 것이 정상이다.
+  - job_name: logstash
+    static_configs:
+      - targets: ["logstash-exporter:9198"]
+
+  - job_name: elasticsearch
+    static_configs:
+      - targets: ["elasticsearch-exporter:9114"]
