@@ -30,7 +30,8 @@ spring:
       application-id: kafka-examples-streams
       # 집계 상태를 저장하는 로컬 디렉터리. 시작할 때 비우고 Kafka의 changelog 토픽에서 복구한다.
       # 이렇게 하면 브로커를 초기화했을 때 예전 집계가 섞이지 않는다. 데이터가 많다면 복구가 오래 걸리므로 끄는 것이 낫다.
-      state-dir: build/kafka-streams
+      # 한 PC에서 앱을 여러 개 띄워도 겹치지 않도록 포트 번호로 나눈다. 같은 디렉터리를 쓰면 두 번째 앱은 시작하지 못한다.
+      state-dir: build/kafka-streams/${server.port:8080}
       cleanup:
         on-startup: true
       properties:
