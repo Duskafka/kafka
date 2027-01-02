@@ -493,7 +493,7 @@ docker compose --profile monitoring --profile tracing up -d --wait
 
 - **일부만 기록합니다.** 여기서는 모든 요청을 기록하지만(`management.tracing.sampling.probability: 1.0`), 요청이 많으면 비용이 커집니다. Spring Boot의 기본값은 10%입니다.
 - **추적을 켜면 지표의 이름표가 바뀝니다.** spring-kafka가 `group`, `result`, `exception` 대신 다른 이름을 쓰므로, 그대로 두면 대시보드와 알림이 비게 됩니다. 이 예제는 [`ListenerMetricTags`](src/main/java/com/example/kafka/tracing/ListenerMetricTags.java)에서 같은 이름표를 다시 붙입니다.
-- **지표가 조금 달라집니다.** 추적을 켠 동안 깨진 JSON(2-1번)처럼 리스너를 부르기 전에 난 오류는 실패 횟수에 들어가지 않습니다. 배치(5번)는 묶음이 아니라 메시지마다 셉니다. 논블로킹 재시도(9번)의 실패 원인은 `TimestampedException` 대신 실제로 던진 예외로 나옵니다.
+- **지표가 조금 달라집니다.** 추적을 켠 동안 깨진 JSON(2-1번)처럼 리스너를 부르기 전에 난 오류는 실패 횟수에 들어가지 않습니다. 배치(5번)는 묶음이 아니라 메시지마다 세고, 처리 시간과 실패는 나오지 않습니다. 논블로킹 재시도(9번)의 실패 원인은 `TimestampedException` 대신 실제로 던진 예외로 나옵니다.
 
 ## 테스트
 
