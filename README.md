@@ -79,6 +79,7 @@ docker compose --profile "*" down
 | 21 | `replication` | 브로커 3대로 복제와 장애 실습 | 아래 [브로커 장애 실습](#브로커-장애-실습-브로커-3대) 참고 |
 | 22 | `outbox` | 중복 처리 방지, DB와 함께 쓰기(Outbox) | 아래 [중복 처리와 Outbox 실습](#중복-처리와-outbox-실습) 참고 |
 | 23 | `rebalance` | 앱을 늘리고 줄일 때 파티션이 옮겨 가는 과정 | 아래 [리밸런싱 실습](#리밸런싱-실습) 참고 |
+| 24 | `tracing` | 요청 하나가 지나간 토픽과 컨슈머를 한 화면에서 보기 | 아래 [분산 추적](#분산-추적-tempo) 참고 |
 
 ## 핵심 개념
 
@@ -136,6 +137,7 @@ docker compose --profile monitoring up -d
 | 1. 애플리케이션 | 그룹별 처리 횟수, 처리 시간, 실패 원인, HTTP 요청, 메모리 |
 | 2. Kafka | 컨슈머 그룹의 lag, 토픽별 메시지 수, DLT, 알림, 복제 현황 |
 | 3. 로그 파이프라인 (ELK) | 로그가 Kafka, Logstash, Elasticsearch를 차례로 지나가는지 (ELK를 켰을 때만) |
+| 4. 분산 추적, 5. 추적 자세히 보기 | 요청 하나가 지나간 길 ([분산 추적](#분산-추적-tempo)을 켰을 때만) |
 
 ```text
 Spring Boot 앱 ──(/actuator/prometheus)──┐
@@ -440,6 +442,59 @@ Outbox는 메시지를 잃지 않게 해 주지만 **중복은 막지 못합니�
 - 17-2번(매출 조회)은 집계를 맡은 앱에서만 되고, 다른 앱은 503으로 응답합니다.
 - Streams 상태 폴더, 트랜잭션 ID, 응답 그룹은 앱마다 달라야 합니다. 이 예제는 포트 번호를 붙여 구분합니다. 서버가 여러 대라면 포트가 같을 수 있으므로 호스트 이름처럼 서버마다 다른 값을 쓰세요.
 
+## 분산 추적 (Tempo)
+
+메시지가 여러 토픽과 컨슈머를 거치면, 로그만 봐서는 어떤 요청에서 시작됐는지 알기 어렵습니다. 분산 추적은 요청마다 번호를 붙여서, 그 요청이 지나간 길을 한 화면에 보여 줍니다.
+
+번호는 Kafka 메시지의 헤더(`traceparent`)에 담겨 전달됩니다. 받는 쪽은 헤더에서 번호를 꺼내 이어서 기록합니다.
+
+```text
+Spring Boot 앱 ──(OTLP)──> Tempo ──> Grafana
+```
+
+### 실행
+
+```bash
+docker compose --profile monitoring --profile tracing up -d --wait
+```
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=tracing'
+```
+
+24번 요청들을 보내고 몇 초 뒤 [http://localhost:3000/d/kafka-trace](http://localhost:3000/d/kafka-trace)를 엽니다. 요청을 누르면 지나간 길이 나옵니다.
+
+| 요청 | 볼 수 있는 것 |
+|---|---|
+| 24 (요청-응답) | 요청과 응답이 토픽 두 개를 오가고, HTTP 요청이 그동안 기다림 |
+| 24-1 (재시도) | 재시도 토픽 두 개를 차례로 거쳐 DLT로 감. 1초, 2초 기다린 간격도 보임 |
+| 24-2 (트랜잭션) | 첫 처리는 실패해서 취소되고, 두 번째에 성공한 것만 다음 컨슈머로 감 |
+
+`send`는 보낸 기록, `process`는 처리한 기록이고, 빨간색은 실패입니다.
+
+### 로그와 함께 보기
+
+추적을 켜면 로그에도 번호가 나옵니다. `[추적 번호-단계 번호]` 형식입니다.
+
+```text
+[3a22b9d896d75eb810cbb4ef21547979-a5b850fe0a7d28fc] c.e.kafka.basic.BasicConsumer : [basic] 수신: hello
+```
+
+- **로그에서 추적으로:** 앞부분(32자리)을 복사해 [5. 추적 자세히 보기](http://localhost:3000/d/kafka-trace-view) 대시보드의 `추적 번호` 칸에 넣습니다. 번호를 넣기 전에는 빨간 표시가 나오지만 정상입니다.
+- **추적에서 로그로:** ELK를 함께 켰다면 Kibana에서 `traceId: "추적 번호"`로 검색합니다. 요청 하나가 남긴 로그만 모아 볼 수 있습니다. 앱은 `--spring.profiles.active=elk,tracing`으로, Docker는 `--profile elk`를 더해 실행합니다.
+
+### 추적이 끊기는 곳
+
+- **Outbox(22번):** 바로 보내면(22-1번) 포인트 적립까지 이어지지만, Outbox(22-3번)는 둘로 끊깁니다. 요청은 DB에 저장하고 끝나며, 나중에 발행기가 새로 시작하기 때문입니다. 이으려면 `traceparent` 값도 Outbox 테이블에 저장했다가 보낼 때 헤더에 넣어야 합니다. 직접 보려면 `outbox,tracing` 프로필을 함께 켜세요.
+- **Share Group(15번):** 보낸 기록만 남습니다. 받는 쪽은 spring-kafka가 아직 기록하지 않습니다.
+- **Streams(17번):** Streams가 처리한 단계는 나오지 않고, 결과를 받은 컨슈머만 이어집니다. 여러 주문을 모아 집계했다면 마지막 주문에만 이어집니다.
+
+### 운영에서 더 챙길 것
+
+- **일부만 기록합니다.** 여기서는 모든 요청을 기록하지만(`management.tracing.sampling.probability: 1.0`), 요청이 많으면 비용이 커집니다. Spring Boot의 기본값은 10%입니다.
+- **추적을 켜면 지표의 이름표가 바뀝니다.** spring-kafka가 `group`, `result`, `exception` 대신 다른 이름을 쓰므로, 그대로 두면 대시보드와 알림이 비게 됩니다. 이 예제는 [`ListenerMetricTags`](src/main/java/com/example/kafka/tracing/ListenerMetricTags.java)에서 같은 이름표를 다시 붙입니다.
+- **지표가 조금 달라집니다.** 추적을 켠 동안 깨진 JSON(2-1번)처럼 리스너를 부르기 전에 난 오류는 실패 횟수에 들어가지 않습니다. 배치(5번)는 묶음이 아니라 메시지마다 셉니다. 논블로킹 재시도(9번)의 실패 원인은 `TimestampedException` 대신 실제로 던진 예외로 나옵니다.
+
 ## 테스트
 
 내장 브로커와 메모리 DB를 쓰므로 Docker 없이 실행됩니다.
@@ -480,6 +535,7 @@ docker exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server loc
 | 9092나 5432 포트를 이미 쓰고 있다 | 다른 Kafka나 PostgreSQL이 실행 중인지 확인하세요. |
 | Grafana에서 `앱 상태`가 `중지`로 나온다 | 앱이 8080 포트에서 실행 중인지 확인하세요. Linux에서는 방화벽이 컨테이너에서 오는 접속을 막고 있을 수도 있습니다. |
 | Grafana에서 Logstash와 Elasticsearch가 `중지`로 나온다 | `elk` 프로필을 켜지 않았다면 정상입니다. |
+| `분산 추적` 대시보드에 요청이 없다 | 앱을 `tracing` 프로필로 실행했는지 확인하고, 몇 초 뒤 새로고침하세요. |
 | Kibana에 로그가 없다 | 앱을 `elk` 프로필로 실행했는지, 화면 오른쪽 위의 조회 기간이 맞는지 확인하세요. |
 | `container name "/grafana" is already in use` 오류가 난다 | 기본 구성과 브로커 3대 구성을 함께 띄울 수 없습니다. 먼저 띄운 쪽을 `down`으로 종료하세요. |
 | 15번에서 스레드 하나만 처리한다 | 앱을 시작한 직후라 다른 컨슈머가 아직 합류하지 않았습니다. 잠시 뒤 다시 보내세요. |

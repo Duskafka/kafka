@@ -1,0 +1,15 @@
+# tracing 프로필: 요청 하나가 지나간 길을 compose.yaml의 Tempo로 보낸다.
+management:
+  tracing:
+    export:
+      enabled: true
+    sampling:
+      # 모든 요청을 기록한다. 기본값은 10%이고, 요청이 많은 운영 환경에서는 일부만 기록한다.
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        # 기본값 5초는 결과를 바로 확인하기에 길다.
+        schedule-delay: 1s
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
