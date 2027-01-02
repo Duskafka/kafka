@@ -2,10 +2,12 @@ package com.example.kafka.tracing;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
 import com.example.kafka.KafkaExampleTest;
 import io.micrometer.tracing.exporter.FinishedSpan;
 import io.micrometer.tracing.exporter.SpanReporter;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +35,9 @@ class TracingTests {
 
 	@Autowired
 	private Spans spans;
+
+	@Autowired
+	private SdkTracerProvider tracerProvider;
 
 	@Test
 	@DisplayName("요청부터 응답까지 토픽 두 개를 거쳐도 하나의 추적으로 이어진다")
@@ -71,6 +76,8 @@ class TracingTests {
 					+ "group=\"blocking-retry-group\".*result=\"failure\".*}")
 			.containsPattern("spring_kafka_listener_seconds_count\\{.*exception=\"none\","
 					+ "group=\"blocking-retry-dlt-group\".*result=\"success\".*}"));
+		// 추적 기록은 1초마다 모아서 나온다. 아직 나오지 않은 것까지 받은 뒤에 확인한다.
+		assertThat(this.tracerProvider.forceFlush().join(5, TimeUnit.SECONDS).isSuccess()).isTrue();
 		assertThat(this.spans.all).extracting(FinishedSpan::getName).noneMatch((name) -> name.contains("/actuator"));
 	}
 
