@@ -59,6 +59,10 @@ public final class Topics {
 
 	public static final String OUTBOX_ORDERS = "example.outbox.orders";
 
+	public static final String REBALANCE = "example.rebalance";
+
+	public static final String REBALANCE_SLOW = "example.rebalance.slow";
+
 	/** 애플리케이션 로그. 이 이름을 logback-elk.xml과 docker/logstash/pipeline.conf에서도 쓴다. */
 	public static final String LOGS = "example.logs";
 

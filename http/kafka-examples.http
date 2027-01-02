@@ -253,3 +253,13 @@ Content-Type: application/json
 
 ### 22-6. outbox - 같은 메시지를 한 번 더 보내기
 POST {{host}}/api/outbox/resend?orderId=order-3
+
+### 23. rebalance - 어느 앱이 어떤 파티션을 맡고 있는지 확인
+# 앱을 더 띄우거나 끄면서 다시 요청해 보세요. (README의 "리밸런싱 실습" 참고)
+GET {{host}}/api/rebalance/status
+
+### 23-1. rebalance - 파티션마다 하나씩 보내기 (담당하는 앱의 로그에 나옴)
+POST {{host}}/api/rebalance?message=hello
+
+### 23-2. rebalance - 처리가 8초 걸려 그룹에서 쫓겨나고, 같은 메시지를 다시 처리
+POST {{host}}/api/rebalance/slow?message=slow-1

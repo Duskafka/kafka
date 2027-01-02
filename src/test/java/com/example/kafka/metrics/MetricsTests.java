@@ -40,7 +40,7 @@ class MetricsTests {
 
 		await().untilAsserted(() -> assertThat(this.mvc.get().uri("/actuator/prometheus")).hasStatusOk()
 			.bodyText()
-			.contains("group=\"request-reply-client-group\"")
+			.contains("group=\"request-reply-client-group-8080\"")
 			.doesNotContain("group=\"none\""));
 	}
 

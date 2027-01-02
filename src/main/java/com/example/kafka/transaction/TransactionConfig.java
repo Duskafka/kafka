@@ -1,6 +1,7 @@
 package com.example.kafka.transaction;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.kafka.autoconfigure.ConcurrentKafkaListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,11 +28,12 @@ public class TransactionConfig {
 	private static final String PRODUCER_FACTORY = "transactionalProducerFactory";
 
 	@Bean(name = PRODUCER_FACTORY, defaultCandidate = false)
-	ProducerFactory<String, String> transactionalProducerFactory(ProducerFactory<String, String> producerFactory) {
+	ProducerFactory<String, String> transactionalProducerFactory(ProducerFactory<String, String> producerFactory,
+			@Value("${server.port:8080}") String port) {
 		DefaultKafkaProducerFactory<String, String> factory = new DefaultKafkaProducerFactory<>(
 				producerFactory.getConfigurationProperties());
-		// 애플리케이션을 여러 대 띄운다면 인스턴스마다 달라야 한다. 같으면 서로의 트랜잭션을 중단시킨다.
-		factory.setTransactionIdPrefix("example-tx-");
+		// 애플리케이션을 여러 대 띄웠을 때 이 값이 같으면 서로의 트랜잭션을 중단시킨다. 그래서 포트 번호로 구분한다.
+		factory.setTransactionIdPrefix("example-tx-" + port + "-");
 		return factory;
 	}
 

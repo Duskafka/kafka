@@ -50,11 +50,14 @@ public class StreamsController {
 		return new Sales(product, (total != null) ? total : 0);
 	}
 
-	/** 시작 직후나 리밸런싱 중에는 저장소를 잠시 조회할 수 없다. 서버 오류가 아니라 "잠시 뒤 다시 시도"로 알린다. */
+	/**
+	 * 시작 직후나 리밸런싱 중에는 저장소를 잠시 조회할 수 없다. 앱을 여러 개 띄웠다면 집계를 맡은 앱에서만 조회된다. 둘 다 서버 오류가
+	 * 아니므로 503으로 알린다.
+	 */
 	@ExceptionHandler
 	ProblemDetail handle(InvalidStateStoreException ex) {
 		return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
-				"집계 저장소가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도하세요.");
+				"이 앱에는 지금 조회할 수 있는 집계가 없습니다. 잠시 뒤 다시 시도하거나, 앱을 여러 개 띄웠다면 다른 앱에 요청하세요.");
 	}
 
 	public record Sales(String product, long total) {
