@@ -263,3 +263,16 @@ POST {{host}}/api/rebalance?message=hello
 
 ### 23-2. rebalance - 처리가 8초 걸려 그룹에서 쫓겨나고, 같은 메시지를 다시 처리
 POST {{host}}/api/rebalance/slow?message=slow-1
+
+### 24. tracing - 요청-응답: 메시지가 오간 길을 하나로 보기
+# 24번 요청들의 결과는 tracing 프로필로 실행하고 Grafana에서 확인합니다. (README의 "분산 추적" 참고)
+POST {{host}}/api/request-reply
+Content-Type: application/json
+
+{"orderId": "order-24", "customerId": "user-1", "product": "keyboard", "amount": 50000}
+
+### 24-1. tracing - 재시도하다가 DLT로 간 메시지
+POST {{host}}/api/errors/non-blocking?message=fail-trace
+
+### 24-2. tracing - 한 번 실패하고 다시 처리한 트랜잭션
+POST {{host}}/api/transaction/pipeline?message=retry-trace

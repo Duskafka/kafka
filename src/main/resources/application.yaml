@@ -39,6 +39,10 @@ spring:
         commit.interval.ms: 1000
 
 management:
+  tracing:
+    export:
+      # 추적은 tracing 프로필에서만 켠다. 끄지 않으면 추적하지 않을 때도 모든 로그에 추적 번호 자리가 빈칸으로 들어간다.
+      enabled: false
   endpoints:
     web:
       exposure:

@@ -46,6 +46,12 @@ dependencies {
 	// 지표를 Prometheus 형식(/actuator/prometheus)으로 내보낸다.
 	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
+	// 추적 기록을 OTLP로 내보낸다. tracing 프로필에서만 켠다.
+	// spring-boot-starter-opentelemetry는 지표까지 OTLP로 보내려 하므로, 추적에 필요한 것만 넣는다.
+	implementation 'org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry'
+	runtimeOnly 'io.micrometer:micrometer-tracing-bridge-otel'
+	runtimeOnly 'io.opentelemetry:opentelemetry-exporter-otlp'
+
 	// outbox 예제에서만 DB에 접속한다.
 	runtimeOnly 'org.postgresql:postgresql'
 

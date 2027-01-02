@@ -52,6 +52,11 @@ public class RequestReplyConfig {
 		replyContainer.getContainerProperties().setGroupId(replyGroup);
 		// 직접 만든 컨테이너는 그룹이 나중에 정해지므로, 지표에 붙일 그룹 이름도 여기서 지정한다. (ListenerMetricsConfig 참고)
 		replyContainer.getContainerProperties().setMicrometerTags(Map.of("group", replyGroup));
+		// 추적을 켜면 응답 하나를 컨테이너와 템플릿이 각각 기록해서 두 번 센다. 템플릿의 기록만 남긴다.
+		if (replyContainer.getContainerProperties().isObservationEnabled()) {
+			replyContainer.getContainerProperties().setObservationEnabled(false);
+			replyContainer.getContainerProperties().setMicrometerEnabled(false);
+		}
 		ReplyingKafkaTemplate<String, OrderEvent, PaymentResult> template = new ReplyingKafkaTemplate<>(producerFactory,
 				replyContainer);
 		// 모든 인스턴스가 같은 응답 토픽을 읽으므로 남의 응답도 보인다. 이 설정이 없으면 그때마다 ERROR 로그가 남는다.

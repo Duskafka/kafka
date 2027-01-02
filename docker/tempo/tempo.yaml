@@ -1,0 +1,29 @@
+# 추적 기록을 받아 로컬 디스크에 저장한다. 볼륨을 쓰지 않으므로 컨테이너를 지우면 기록도 사라진다.
+server:
+  http_listen_port: 3200
+
+# 기본값대로면 방금 보낸 요청이 30초 넘게 지나야 검색된다. 바로 볼 수 있도록 줄였다.
+query_frontend:
+  query_end_cutoff: 1s
+live_store:
+  max_trace_idle: 1s
+  flush_check_period: 1s
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        # 기본값은 컨테이너 안에서만 접속할 수 있는 주소라서 바꿔야 한다.
+        http:
+          endpoint: 0.0.0.0:4318
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+usage_report:
+  reporting_enabled: false # 사용 통계를 Grafana Labs로 보내지 않는다

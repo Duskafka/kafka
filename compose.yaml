@@ -3,6 +3,7 @@
 #   avro:       Schema Registry
 #   outbox:     PostgreSQL
 #   monitoring: Prometheus, Grafana
+#   tracing:    Tempo (화면은 monitoring의 Grafana를 쓴다)
 #   elk:        Elasticsearch, Logstash, Kibana (메모리를 4GB 정도 더 쓴다)
 # 예: docker compose --profile monitoring --profile elk up -d
 # 종료: docker compose --profile "*" down
@@ -115,6 +116,18 @@ services:
     volumes:
       - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  # ---------- tracing: 분산 추적 (앱 -> Tempo -> Grafana) ----------
+
+  tempo:
+    image: grafana/tempo:3.1.2
+    container_name: tempo
+    profiles: [tracing]
+    command: ["-config.file=/etc/tempo.yaml"]
+    ports:
+      - "127.0.0.1:4318:4318" # 앱이 추적 기록을 보내는 주소(OTLP/HTTP)
+    volumes:
+      - ./docker/tempo/tempo.yaml:/etc/tempo.yaml:ro
 
   # ---------- elk: 로그 파이프라인 (앱 -> Kafka -> Logstash -> Elasticsearch -> Kibana) ----------
 
